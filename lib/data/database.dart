@@ -267,6 +267,12 @@ class Boards extends Table {
   /// Cor ARGB do quadro (faixa na lista de quadros e itens na agenda).
   IntColumn get color => integer().withDefault(const Constant(0xFF3F7FBF))();
   RealColumn get position => real().withDefault(const Constant(0))();
+
+  /// Task ligada ao quadro inteiro (pode ter outro nome e ser de rotina):
+  /// marcar qualquer item de checklist de um cartão do quadro conta como
+  /// feita a ocorrência do dia. Se a task é de rotina, aponta para qualquer
+  /// ocorrência: o [BoardRepository] segue até a pendente (`repeatedFromId`).
+  IntColumn get taskId => integer().nullable()();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
   DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
 }
@@ -469,7 +475,7 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'tdah_app'));
 
   @override
-  int get schemaVersion => 8;
+  int get schemaVersion => 9;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -578,6 +584,14 @@ class AppDatabase extends _$AppDatabase {
         await m.createTable(diaryEmotions);
         await _seedEmotions();
         await _emotionsFromDiaryTags();
+      }
+      if (from < 9) {
+        // Quadro ligado a uma task. Só uma coluna nova (vazia = sem ligação).
+        // Vindo de antes da 7, `boards` acabou de ser criada já com ela.
+        final columns = await customSelect('PRAGMA table_info(boards)').get();
+        if (!columns.any((c) => c.read<String>('name') == 'task_id')) {
+          await m.addColumn(boards, boards.taskId);
+        }
       }
     },
     beforeOpen: (details) async {

@@ -4436,6 +4436,15 @@ class $BoardsTable extends Boards with TableInfo<$BoardsTable, Board> {
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _taskIdMeta = const VerificationMeta('taskId');
+  @override
+  late final GeneratedColumn<int> taskId = GeneratedColumn<int>(
+    'task_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -4467,6 +4476,7 @@ class $BoardsTable extends Boards with TableInfo<$BoardsTable, Board> {
     name,
     color,
     position,
+    taskId,
     createdAt,
     updatedAt,
   ];
@@ -4511,6 +4521,12 @@ class $BoardsTable extends Boards with TableInfo<$BoardsTable, Board> {
         position.isAcceptableOrUnknown(data['position']!, _positionMeta),
       );
     }
+    if (data.containsKey('task_id')) {
+      context.handle(
+        _taskIdMeta,
+        taskId.isAcceptableOrUnknown(data['task_id']!, _taskIdMeta),
+      );
+    }
     if (data.containsKey('created_at')) {
       context.handle(
         _createdAtMeta,
@@ -4552,6 +4568,10 @@ class $BoardsTable extends Boards with TableInfo<$BoardsTable, Board> {
         DriftSqlType.double,
         data['${effectivePrefix}position'],
       )!,
+      taskId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}task_id'],
+      ),
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
@@ -4577,6 +4597,12 @@ class Board extends DataClass implements Insertable<Board> {
   /// Cor ARGB do quadro (faixa na lista de quadros e itens na agenda).
   final int color;
   final double position;
+
+  /// Task ligada ao quadro inteiro (pode ter outro nome e ser de rotina):
+  /// marcar qualquer item de checklist de um cartão do quadro conta como
+  /// feita a ocorrência do dia. Se a task é de rotina, aponta para qualquer
+  /// ocorrência: o [BoardRepository] segue até a pendente (`repeatedFromId`).
+  final int? taskId;
   final DateTime createdAt;
   final DateTime updatedAt;
   const Board({
@@ -4585,6 +4611,7 @@ class Board extends DataClass implements Insertable<Board> {
     required this.name,
     required this.color,
     required this.position,
+    this.taskId,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -4596,6 +4623,9 @@ class Board extends DataClass implements Insertable<Board> {
     map['name'] = Variable<String>(name);
     map['color'] = Variable<int>(color);
     map['position'] = Variable<double>(position);
+    if (!nullToAbsent || taskId != null) {
+      map['task_id'] = Variable<int>(taskId);
+    }
     map['created_at'] = Variable<DateTime>(createdAt);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
@@ -4608,6 +4638,9 @@ class Board extends DataClass implements Insertable<Board> {
       name: Value(name),
       color: Value(color),
       position: Value(position),
+      taskId: taskId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(taskId),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
     );
@@ -4624,6 +4657,7 @@ class Board extends DataClass implements Insertable<Board> {
       name: serializer.fromJson<String>(json['name']),
       color: serializer.fromJson<int>(json['color']),
       position: serializer.fromJson<double>(json['position']),
+      taskId: serializer.fromJson<int?>(json['taskId']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
@@ -4637,6 +4671,7 @@ class Board extends DataClass implements Insertable<Board> {
       'name': serializer.toJson<String>(name),
       'color': serializer.toJson<int>(color),
       'position': serializer.toJson<double>(position),
+      'taskId': serializer.toJson<int?>(taskId),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
@@ -4648,6 +4683,7 @@ class Board extends DataClass implements Insertable<Board> {
     String? name,
     int? color,
     double? position,
+    Value<int?> taskId = const Value.absent(),
     DateTime? createdAt,
     DateTime? updatedAt,
   }) => Board(
@@ -4656,6 +4692,7 @@ class Board extends DataClass implements Insertable<Board> {
     name: name ?? this.name,
     color: color ?? this.color,
     position: position ?? this.position,
+    taskId: taskId.present ? taskId.value : this.taskId,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
   );
@@ -4666,6 +4703,7 @@ class Board extends DataClass implements Insertable<Board> {
       name: data.name.present ? data.name.value : this.name,
       color: data.color.present ? data.color.value : this.color,
       position: data.position.present ? data.position.value : this.position,
+      taskId: data.taskId.present ? data.taskId.value : this.taskId,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
@@ -4679,6 +4717,7 @@ class Board extends DataClass implements Insertable<Board> {
           ..write('name: $name, ')
           ..write('color: $color, ')
           ..write('position: $position, ')
+          ..write('taskId: $taskId, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
@@ -4686,8 +4725,16 @@ class Board extends DataClass implements Insertable<Board> {
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, syncId, name, color, position, createdAt, updatedAt);
+  int get hashCode => Object.hash(
+    id,
+    syncId,
+    name,
+    color,
+    position,
+    taskId,
+    createdAt,
+    updatedAt,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -4697,6 +4744,7 @@ class Board extends DataClass implements Insertable<Board> {
           other.name == this.name &&
           other.color == this.color &&
           other.position == this.position &&
+          other.taskId == this.taskId &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt);
 }
@@ -4707,6 +4755,7 @@ class BoardsCompanion extends UpdateCompanion<Board> {
   final Value<String> name;
   final Value<int> color;
   final Value<double> position;
+  final Value<int?> taskId;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
   const BoardsCompanion({
@@ -4715,6 +4764,7 @@ class BoardsCompanion extends UpdateCompanion<Board> {
     this.name = const Value.absent(),
     this.color = const Value.absent(),
     this.position = const Value.absent(),
+    this.taskId = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
   });
@@ -4724,6 +4774,7 @@ class BoardsCompanion extends UpdateCompanion<Board> {
     required String name,
     this.color = const Value.absent(),
     this.position = const Value.absent(),
+    this.taskId = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
   }) : name = Value(name);
@@ -4733,6 +4784,7 @@ class BoardsCompanion extends UpdateCompanion<Board> {
     Expression<String>? name,
     Expression<int>? color,
     Expression<double>? position,
+    Expression<int>? taskId,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
   }) {
@@ -4742,6 +4794,7 @@ class BoardsCompanion extends UpdateCompanion<Board> {
       if (name != null) 'name': name,
       if (color != null) 'color': color,
       if (position != null) 'position': position,
+      if (taskId != null) 'task_id': taskId,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
     });
@@ -4753,6 +4806,7 @@ class BoardsCompanion extends UpdateCompanion<Board> {
     Value<String>? name,
     Value<int>? color,
     Value<double>? position,
+    Value<int?>? taskId,
     Value<DateTime>? createdAt,
     Value<DateTime>? updatedAt,
   }) {
@@ -4762,6 +4816,7 @@ class BoardsCompanion extends UpdateCompanion<Board> {
       name: name ?? this.name,
       color: color ?? this.color,
       position: position ?? this.position,
+      taskId: taskId ?? this.taskId,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -4785,6 +4840,9 @@ class BoardsCompanion extends UpdateCompanion<Board> {
     if (position.present) {
       map['position'] = Variable<double>(position.value);
     }
+    if (taskId.present) {
+      map['task_id'] = Variable<int>(taskId.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -4802,6 +4860,7 @@ class BoardsCompanion extends UpdateCompanion<Board> {
           ..write('name: $name, ')
           ..write('color: $color, ')
           ..write('position: $position, ')
+          ..write('taskId: $taskId, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
@@ -13364,6 +13423,7 @@ typedef $$BoardsTableCreateCompanionBuilder = BoardsCompanion Function({
   required String name,
   Value<int> color,
   Value<double> position,
+  Value<int?> taskId,
   Value<DateTime> createdAt,
   Value<DateTime> updatedAt,
 });
@@ -13373,6 +13433,7 @@ typedef $$BoardsTableUpdateCompanionBuilder = BoardsCompanion Function({
   Value<String> name,
   Value<int> color,
   Value<double> position,
+  Value<int?> taskId,
   Value<DateTime> createdAt,
   Value<DateTime> updatedAt,
 });
@@ -13408,6 +13469,11 @@ class $$BoardsTableFilterComposer
 
   ColumnFilters<double> get position => $composableBuilder(
     column: $table.position,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get taskId => $composableBuilder(
+    column: $table.taskId,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -13456,6 +13522,11 @@ class $$BoardsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get taskId => $composableBuilder(
+    column: $table.taskId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -13490,6 +13561,9 @@ class $$BoardsTableAnnotationComposer
 
   GeneratedColumn<double> get position =>
       $composableBuilder(column: $table.position, builder: (column) => column);
+
+  GeneratedColumn<int> get taskId =>
+      $composableBuilder(column: $table.taskId, builder: (column) => column);
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
@@ -13531,6 +13605,7 @@ class $$BoardsTableTableManager
                 Value<String> name = const Value.absent(),
                 Value<int> color = const Value.absent(),
                 Value<double> position = const Value.absent(),
+                Value<int?> taskId = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
               }) => BoardsCompanion(
@@ -13539,6 +13614,7 @@ class $$BoardsTableTableManager
                 name: name,
                 color: color,
                 position: position,
+                taskId: taskId,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
               ),
@@ -13549,6 +13625,7 @@ class $$BoardsTableTableManager
                 required String name,
                 Value<int> color = const Value.absent(),
                 Value<double> position = const Value.absent(),
+                Value<int?> taskId = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
               }) => BoardsCompanion.insert(
@@ -13557,6 +13634,7 @@ class $$BoardsTableTableManager
                 name: name,
                 color: color,
                 position: position,
+                taskId: taskId,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
               ),

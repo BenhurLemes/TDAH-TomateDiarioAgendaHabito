@@ -93,10 +93,13 @@ class BoardColumn {
 
 /// Um quadro aberto: colunas em ordem, com os cartões em ordem.
 class BoardView {
-  const BoardView(this.board, this.columns, this.labels);
+  const BoardView(this.board, this.columns, this.labels, {this.task});
   final Board board;
   final List<BoardColumn> columns;
   final List<BoardLabel> labels;
+
+  /// Task ligada ao quadro, já na ocorrência atual (se for de rotina).
+  final Task? task;
 }
 
 class ChecklistView {
@@ -306,6 +309,72 @@ class BoardRepository {
         ),
       );
 
+  // -------------------------------------------------------------------------
+  // Task ligada ao quadro
+  // -------------------------------------------------------------------------
+
+  /// Liga o quadro a uma task, que pode ter outro nome e ser de rotina
+  /// (nulo desliga). Marcar qualquer item de checklist de um cartão do
+  /// quadro passa a contar como feita a task do dia.
+  Future<void> linkBoardTask(int boardId, int? taskId) =>
+      (_db.update(_db.boards)..where((b) => b.id.equals(boardId))).write(
+        BoardsCompanion(taskId: Value(taskId), updatedAt: Value(_clock())),
+      );
+
+  /// A ocorrência atual de uma task: numa rotina, a task concluída aponta
+  /// (por `repeatedFromId`) para a que nasceu dela; segue até a pendente.
+  /// Nulo se a task foi apagada.
+  Future<Task?> currentOccurrence(int taskId) async {
+    var task = await _tasks.getById(taskId);
+    final seen = <int>{};
+    while (task != null && task.completedAt != null && seen.add(task.id)) {
+      final id = task.id;
+      final next =
+          await (_db.select(_db.tasks)
+                ..where((t) => t.repeatedFromId.equals(id))
+                ..orderBy([(t) => OrderingTerm.asc(t.id)])
+                ..limit(1))
+              .getSingleOrNull();
+      if (next == null) break;
+      task = next;
+    }
+    return task;
+  }
+
+  /// Um item de checklist foi marcado num cartão: se o quadro tem task
+  /// ligada e a ocorrência de hoje (ou atrasada) ainda está pendente, ela
+  /// conta como feita (numa rotina nasce a próxima). Atrasada vem para
+  /// hoje antes, para os dias perdidos não virarem feitos. Task marcada
+  /// para depois de hoje fica como está. Devolve a task concluída.
+  Future<Task?> _countForBoardTask(int cardId) async {
+    final card = await getCard(cardId);
+    final list = card == null ? null : await _getList(card.listId);
+    final board = list == null ? null : await getBoard(list.boardId);
+    final linked = board?.taskId;
+    if (board == null || linked == null) return null;
+    final task = await currentOccurrence(linked);
+    if (task == null || task.completedAt != null) return null;
+    final now = _clock();
+    final today = DateTime(now.year, now.month, now.day);
+    final due = task.dueAt;
+    if (due != null && !due.isBefore(today.add(const Duration(days: 1)))) {
+      return null;
+    }
+    if (due != null && task.recurrence != null && due.isBefore(today)) {
+      await _tasks.save(
+        task.copyWith(
+          dueAt: Value(
+            DateTime(now.year, now.month, now.day, due.hour, due.minute),
+          ),
+        ),
+      );
+    }
+    await _tasks.setDone(task.id, true);
+    if (task.id != linked) await linkBoardTask(board.id, task.id);
+    await _log(cardId, 'Contou como feita a task "${task.title}"');
+    return _tasks.getById(task.id);
+  }
+
   /// Apaga o quadro com todas as colunas, cartões e etiquetas.
   Future<void> deleteBoard(int id) => _db.transaction(() async {
     final board = await getBoard(id);
@@ -425,9 +494,14 @@ class BoardRepository {
         ),
       );
     }
-    return BoardView(board, [
-      for (final l in lists) BoardColumn(l, byList[l.id] ?? const []),
-    ], labels);
+    return BoardView(
+      board,
+      [for (final l in lists) BoardColumn(l, byList[l.id] ?? const [])],
+      labels,
+      task: board.taskId == null
+          ? null
+          : await currentOccurrence(board.taskId!),
+    );
   }
 
   static int _labelOrder(List<BoardLabel> all, BoardLabel l) => all.indexOf(l);
@@ -1046,12 +1120,14 @@ class BoardRepository {
         );
   }
 
-  Future<void> setChecklistItemDone(int itemId, bool done) => _db.transaction(
+  /// Marca um item. Se o quadro tem task ligada, marcar pode concluir a
+  /// task do dia: ela é devolvida (para a tela oferecer "Desfazer").
+  Future<Task?> setChecklistItemDone(int itemId, bool done) => _db.transaction(
     () async {
       final item = await (_db.select(
         _db.checklistItems,
       )..where((x) => x.id.equals(itemId))).getSingleOrNull();
-      if (item == null || item.done == done) return;
+      if (item == null || item.done == done) return null;
       await (_db.update(
         _db.checklistItems,
       )..where((x) => x.id.equals(itemId))).write(
@@ -1065,7 +1141,9 @@ class BoardRepository {
           checklist.cardId,
           done ? 'Concluiu "${item.content}"' : 'Desmarcou "${item.content}"',
         );
+        if (done) return _countForBoardTask(checklist.cardId);
       }
+      return null;
     },
   );
 

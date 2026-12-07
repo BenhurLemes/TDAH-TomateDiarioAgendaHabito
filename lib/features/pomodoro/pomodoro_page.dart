@@ -395,8 +395,12 @@ class _Estimate extends StatelessWidget {
   }
 }
 
-/// Lista as tasks pendentes para escolher a do foco.
-Future<Task?> showTaskPicker(BuildContext context, TaskRepository tasks) {
+/// Lista as tasks pendentes para escolher uma (a do foco, por padrão).
+Future<Task?> showTaskPicker(
+  BuildContext context,
+  TaskRepository tasks, {
+  String title = 'Focar em qual task?',
+}) {
   return showModalBottomSheet<Task>(
     context: context,
     showDragHandle: true,
@@ -424,14 +428,21 @@ Future<Task?> showTaskPicker(BuildContext context, TaskRepository tasks) {
           child: ListView(
             shrinkWrap: true,
             children: [
-              const Padding(
-                padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: Text('Focar em qual task?'),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Text(title),
               ),
               for (final t in list)
                 ListTile(
-                  leading: const Icon(Icons.radio_button_unchecked),
+                  leading: Icon(
+                    t.recurrence == null
+                        ? Icons.radio_button_unchecked
+                        : Icons.repeat,
+                  ),
                   title: Text(t.title),
+                  subtitle: t.recurrence == null
+                      ? null
+                      : Text(t.recurrence!.describe()),
                   trailing: t.estimatedPomodoros > 0
                       ? Text('${t.completedPomodoros}/${t.estimatedPomodoros}')
                       : null,
