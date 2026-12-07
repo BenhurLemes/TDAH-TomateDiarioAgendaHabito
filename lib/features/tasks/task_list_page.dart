@@ -123,6 +123,54 @@ class _TaskListViewState extends State<_TaskListView>
     }
   }
 
+  /// Ordem nova mostrada enquanto o banco grava (evita o item "voltar"
+  /// por um instante). Vale só enquanto a lista do banco for [_orderBase].
+  List<TaskItem>? _order;
+  List<TaskItem>? _orderBase;
+
+  bool get _reorderable => widget.filter != TaskFilter.concluidas;
+
+  /// Arrastou uma task: a ordem vale dentro do mesmo dia (atrasadas contam
+  /// como hoje). Levar para outro dia é mudar a data, não a ordem.
+  Future<void> _reorder(List<TaskItem> items, int from, int to) async {
+    final target = to;
+    if (target == from) return;
+    final moved = items[from];
+    final list = [...items]
+      ..removeAt(from)
+      ..insert(target, moved);
+    final now = DateTime.now();
+    int key(TaskItem i) {
+      final g = TaskRepository.orderGroup(i.task, now);
+      return g == null ? 1 << 62 : g.millisecondsSinceEpoch;
+    }
+
+    for (var i = 1; i < list.length; i++) {
+      if (key(list[i - 1]) > key(list[i])) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            timedSnackBar(
+              content: const Text(
+                'A ordem vale dentro do mesmo dia. Para levar a task para '
+                'outro dia, mude a data dela.',
+              ),
+            ),
+          );
+        return;
+      }
+    }
+    final group = key(moved);
+    setState(() {
+      _order = list;
+      _orderBase = items;
+    });
+    await widget.repo.reorder([
+      for (final i in list)
+        if (key(i) == group) i.task.id,
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -132,25 +180,38 @@ class _TaskListViewState extends State<_TaskListView>
         if (!snap.hasData) {
           return const Center(child: CircularProgressIndicator());
         }
-        final items = snap.data!;
+        final items = identical(snap.data, _orderBase) ? _order! : snap.data!;
         if (items.isEmpty) return _EmptyState(filter: widget.filter);
-        return ListView.builder(
-          padding: const EdgeInsets.fromLTRB(
-            Space.lg,
-            Space.md,
-            Space.lg,
-            Space.sm,
-          ),
+        const padding = EdgeInsets.fromLTRB(
+          Space.lg,
+          Space.md,
+          Space.lg,
+          Space.sm,
+        );
+        Widget branch(int i) => _TaskBranch(
+          key: ValueKey(items[i].task.id),
+          repo: widget.repo,
+          item: items[i],
+          depth: 0,
+          index: _reorderable ? i : null,
+          onToggle: _toggle,
+          onDelete: _delete,
+          onEdit: _edit,
+        );
+        if (!_reorderable) {
+          return ListView.builder(
+            padding: padding,
+            itemCount: items.length,
+            itemBuilder: (context, i) => branch(i),
+          );
+        }
+        return ReorderableListView.builder(
+          padding: padding,
+          buildDefaultDragHandles: false,
+          proxyDecorator: reorderProxy,
           itemCount: items.length,
-          itemBuilder: (context, i) => _TaskBranch(
-            key: ValueKey(items[i].task.id),
-            repo: widget.repo,
-            item: items[i],
-            depth: 0,
-            onToggle: _toggle,
-            onDelete: _delete,
-            onEdit: _edit,
-          ),
+          onReorderItem: (from, to) => _reorder(items, from, to),
+          itemBuilder: (context, i) => branch(i),
         );
       },
     );
@@ -171,6 +232,7 @@ class _TaskBranch extends StatefulWidget {
     required this.repo,
     required this.item,
     required this.depth,
+    this.index,
     required this.onToggle,
     required this.onDelete,
     required this.onEdit,
@@ -179,6 +241,9 @@ class _TaskBranch extends StatefulWidget {
   final TaskRepository repo;
   final TaskItem item;
   final int depth;
+
+  /// Lugar na lista reordenável em que está (nulo = não dá para arrastar).
+  final int? index;
   final Future<void> Function(Task task, bool done) onToggle;
   final Future<void> Function(Task task) onDelete;
   final Future<void> Function(Task task) onEdit;
@@ -190,6 +255,23 @@ class _TaskBranch extends StatefulWidget {
 class _TaskBranchState extends State<_TaskBranch> {
   bool _expanded = false;
   Stream<List<TaskItem>>? _subtasks;
+
+  /// Ordem nova das subtasks enquanto o banco grava (como na lista).
+  List<TaskItem>? _order;
+  List<TaskItem>? _orderBase;
+
+  Future<void> _reorderSubtasks(List<TaskItem> subs, int from, int to) async {
+    final target = to;
+    if (target == from) return;
+    final list = [...subs]
+      ..removeAt(from)
+      ..insert(target, subs[from]);
+    setState(() {
+      _order = list;
+      _orderBase = subs;
+    });
+    await widget.repo.reorder([for (final s in list) s.task.id]);
+  }
 
   void _toggleExpanded() => setState(() {
     _expanded = !_expanded;
@@ -220,31 +302,56 @@ class _TaskBranchState extends State<_TaskBranch> {
           onExpand: _toggleExpanded,
           onToggle: (done) => widget.onToggle(task, done),
           onTap: () => widget.onEdit(task),
+          dragHandle: widget.index == null
+              ? null
+              : ReorderHandle(index: widget.index!),
         ),
       ),
     );
-    if (!_expanded || !item.hasSubtasks) return tile;
+    // Segurar a task (toque longo) também começa a arrastar.
+    final movable = widget.index == null
+        ? tile
+        : ReorderableDelayedDragStartListener(
+            index: widget.index!,
+            child: tile,
+          );
+    if (!_expanded || !item.hasSubtasks) return movable;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        tile,
+        movable,
         StreamBuilder<List<TaskItem>>(
           stream: _subtasks,
-          builder: (context, snap) => Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final sub in snap.data ?? const <TaskItem>[])
-                _TaskBranch(
-                  key: ValueKey(sub.task.id),
-                  repo: widget.repo,
-                  item: sub,
-                  depth: widget.depth + 1,
-                  onToggle: widget.onToggle,
-                  onDelete: widget.onDelete,
-                  onEdit: widget.onEdit,
-                ),
-            ],
-          ),
+          builder: (context, snap) {
+            final data = snap.data ?? const <TaskItem>[];
+            final subs = identical(data, _orderBase) ? _order! : data;
+            Widget sub(int i) => _TaskBranch(
+              key: ValueKey(subs[i].task.id),
+              repo: widget.repo,
+              item: subs[i],
+              depth: widget.depth + 1,
+              // Subtasks só mudam de ordem onde a mãe também muda.
+              index: widget.index == null ? null : i,
+              onToggle: widget.onToggle,
+              onDelete: widget.onDelete,
+              onEdit: widget.onEdit,
+            );
+            if (widget.index == null) {
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [for (var i = 0; i < subs.length; i++) sub(i)],
+              );
+            }
+            return ReorderableListView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              buildDefaultDragHandles: false,
+              proxyDecorator: reorderProxy,
+              itemCount: subs.length,
+              onReorderItem: (from, to) => _reorderSubtasks(subs, from, to),
+              itemBuilder: (context, i) => sub(i),
+            );
+          },
         ),
       ],
     );

@@ -126,4 +126,53 @@ void main() {
     await db.close();
     await tester.pump(const Duration(seconds: 5));
   });
+
+  testWidgets('arrastar pela alça muda a ordem das tasks de hoje', (
+    tester,
+  ) async {
+    final db = AppDatabase(
+      DatabaseConnection(
+        NativeDatabase.memory(),
+        closeStreamsSynchronously: true,
+      ),
+    );
+    final tasks = TaskRepository(db);
+    final today = DateTime.now();
+    await tester.runAsync(() async {
+      await tasks.add(title: 'Primeira', dueAt: today);
+      await tasks.add(title: 'Segunda', dueAt: today);
+    });
+    await tester.pumpWidget(
+      TdahApp(
+        agenda: AgendaRepository(db, tasks),
+        diary: DiaryRepository(db),
+        tags: TagRepository(db),
+        sync: SyncController(SyncRepository(db, deviceName: 'teste')),
+        pomodoro: PomodoroController(PomodoroRepository(db, tasks)),
+      ),
+    );
+    await settle(tester);
+    double y(String t) => tester.getCenter(find.text(t)).dy;
+    expect(y('Primeira'), lessThan(y('Segunda')));
+
+    final handle = find.byIcon(Icons.drag_indicator).first;
+    final gesture = await tester.startGesture(tester.getCenter(handle));
+    await tester.pump(const Duration(milliseconds: 100));
+    for (var i = 0; i < 10; i++) {
+      await gesture.moveBy(const Offset(0, 15));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await gesture.up();
+    await tester.pumpAndSettle();
+    await settle(tester);
+    expect(y('Segunda'), lessThan(y('Primeira')));
+    final saved = await tester.runAsync(
+      () => tasks.watch(TaskFilter.hoje).first,
+    );
+    expect(saved!.map((t) => t.title), ['Segunda', 'Primeira']);
+
+    await tester.pumpWidget(const SizedBox());
+    await db.close();
+    await tester.pump(const Duration(seconds: 5));
+  });
 }

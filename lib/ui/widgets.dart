@@ -142,3 +142,47 @@ double sheetBottomInset(BuildContext context) =>
 /// último item não ficar atrás dela (telas abertas por cima da barra de abas).
 EdgeInsets withSystemBottom(BuildContext context, EdgeInsets padding) =>
     padding + EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom);
+
+/// Alça para arrastar e mudar a ordem de um item de uma lista reordenável
+/// (`ReorderableListView` com `buildDefaultDragHandles: false`). Funciona
+/// com o dedo e com o mouse; [index] é o lugar do item na lista.
+class ReorderHandle extends StatelessWidget {
+  const ReorderHandle({super.key, required this.index});
+
+  final int index;
+
+  @override
+  Widget build(BuildContext context) {
+    return ReorderableDragStartListener(
+      index: index,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.grab,
+        child: Tooltip(
+          message: 'Arraste para mudar a ordem',
+          child: Padding(
+            padding: const EdgeInsets.all(Space.sm),
+            child: Icon(
+              Icons.drag_indicator,
+              size: 20,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+              semanticLabel: 'Mudar a ordem',
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Como o item aparece enquanto é arrastado numa lista reordenável: um
+/// pouco maior, sem o fundo preto padrão do Flutter (que fica feio nos
+/// cartões arredondados).
+Widget reorderProxy(Widget child, int index, Animation<double> animation) =>
+    AnimatedBuilder(
+      animation: animation,
+      builder: (context, child) => Transform.scale(
+        scale: 1 + 0.03 * Curves.easeOut.transform(animation.value),
+        child: child,
+      ),
+      child: Material(type: MaterialType.transparency, child: child),
+    );

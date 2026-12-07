@@ -339,11 +339,18 @@ class _CardPageState extends State<CardPage> {
               PopupMenuButton<String>(
                 tooltip: 'Mais',
                 onSelected: (v) => switch (v) {
+                  'subir' => repo.moveCardBy(cardId, -1),
+                  'descer' => repo.moveCardBy(cardId, 1),
                   'capa' => _editCover(d),
                   'apagar' => _delete(d),
                   _ => null,
                 },
                 itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'subir', child: Text('Subir na lista')),
+                  PopupMenuItem(
+                    value: 'descer',
+                    child: Text('Descer na lista'),
+                  ),
                   PopupMenuItem(value: 'capa', child: Text('Capa')),
                   PopupMenuItem(value: 'apagar', child: Text('Apagar cartão')),
                 ],
@@ -966,42 +973,62 @@ class _ChecklistViewState extends State<_ChecklistView> {
           ],
         ),
         const SizedBox(height: Space.xs),
-        for (final i in v.items)
-          Row(
-            children: [
-              Checkbox(value: i.done, onChanged: (d) => _toggle(i, d ?? false)),
-              Expanded(
-                child: InkWell(
-                  onTap: () async {
-                    final t = await askName(
-                      context,
-                      title: 'Editar item',
-                      initial: i.content,
-                      maxLength: 500,
-                    );
-                    if (t != null) {
-                      await widget.repo.renameChecklistItem(i.id, t);
-                    }
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: Space.sm),
-                    child: Text(
-                      i.content,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        decoration: i.done ? TextDecoration.lineThrough : null,
-                        color: i.done ? scheme.onSurfaceVariant : null,
+        // Arrastar pela alça muda o item de lugar.
+        ReorderableListView(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          buildDefaultDragHandles: false,
+          proxyDecorator: reorderProxy,
+          onReorderItem: (from, to) {
+            final item = v.items[from];
+            widget.repo.moveChecklistItem(item.id, to);
+          },
+          children: [
+            for (final (n, i) in v.items.indexed)
+              Row(
+                key: ValueKey(i.id),
+                children: [
+                  ReorderHandle(index: n),
+                  Checkbox(
+                    value: i.done,
+                    onChanged: (d) => _toggle(i, d ?? false),
+                  ),
+                  Expanded(
+                    child: InkWell(
+                      onTap: () async {
+                        final t = await askName(
+                          context,
+                          title: 'Editar item',
+                          initial: i.content,
+                          maxLength: 500,
+                        );
+                        if (t != null) {
+                          await widget.repo.renameChecklistItem(i.id, t);
+                        }
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: Space.sm),
+                        child: Text(
+                          i.content,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            decoration: i.done
+                                ? TextDecoration.lineThrough
+                                : null,
+                            color: i.done ? scheme.onSurfaceVariant : null,
+                          ),
+                        ),
                       ),
                     ),
                   ),
-                ),
+                  IconButton(
+                    tooltip: 'Apagar item',
+                    icon: const Icon(Icons.close, size: 18),
+                    onPressed: () => widget.repo.deleteChecklistItem(i.id),
+                  ),
+                ],
               ),
-              IconButton(
-                tooltip: 'Apagar item',
-                icon: const Icon(Icons.close, size: 18),
-                onPressed: () => widget.repo.deleteChecklistItem(i.id),
-              ),
-            ],
-          ),
+          ],
+        ),
         Padding(
           padding: const EdgeInsets.only(left: 40),
           child: TextField(

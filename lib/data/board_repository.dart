@@ -758,6 +758,17 @@ class BoardRepository {
         }
       });
 
+  /// Sobe ([delta] negativo) ou desce o cartão na própria lista.
+  Future<void> moveCardBy(int cardId, int delta) async {
+    final card = await getCard(cardId);
+    if (card == null) return;
+    final cards = await _cardsOf(card.listId);
+    final from = cards.indexWhere((c) => c.id == cardId);
+    final to = (from + delta).clamp(0, cards.length - 1);
+    if (from < 0 || to == from) return;
+    await moveCard(cardId, card.listId, to);
+  }
+
   /// Posição (número real) para entrar no lugar [index] de [positions].
   /// Se não couber mais nada entre dois vizinhos, renumera a coluna antes.
   Future<double> _positionAt(
@@ -1154,6 +1165,52 @@ class BoardRepository {
           updatedAt: Value(_clock()),
         ),
       );
+
+  /// Muda o item de lugar dentro da checklist ([index] na ordem nova,
+  /// contado sem o próprio item).
+  Future<void> moveChecklistItem(int itemId, int index) =>
+      _db.transaction(() async {
+        final item = await (_db.select(
+          _db.checklistItems,
+        )..where((x) => x.id.equals(itemId))).getSingleOrNull();
+        if (item == null) return;
+        final others = [
+          for (final i
+              in await (_db.select(_db.checklistItems)
+                    ..where((x) => x.checklistId.equals(item.checklistId))
+                    ..orderBy([
+                      (x) => OrderingTerm.asc(x.position),
+                      (x) => OrderingTerm.asc(x.id),
+                    ]))
+                  .get())
+            if (i.id != itemId) i,
+        ];
+        final pos = await _positionAt(
+          [for (final i in others) i.position],
+          index,
+          renumber: () async {
+            for (final (n, i) in others.indexed) {
+              await (_db.update(
+                _db.checklistItems,
+              )..where((x) => x.id.equals(i.id))).write(
+                ChecklistItemsCompanion(
+                  position: Value(n + 1.0),
+                  updatedAt: Value(_clock()),
+                ),
+              );
+            }
+            return [for (var n = 0; n < others.length; n++) n + 1.0];
+          },
+        );
+        await (_db.update(
+          _db.checklistItems,
+        )..where((x) => x.id.equals(itemId))).write(
+          ChecklistItemsCompanion(
+            position: Value(pos),
+            updatedAt: Value(_clock()),
+          ),
+        );
+      });
 
   Future<void> deleteChecklistItem(int itemId) => _db.transaction(() async {
     final item = await (_db.select(
