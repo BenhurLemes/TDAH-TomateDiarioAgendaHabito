@@ -6,7 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tdah_app/data/attachment_store.dart';
 import 'package:tdah_app/data/board_repository.dart';
 import 'package:tdah_app/data/database.dart';
-import 'package:tdah_app/data/recurrence.dart';
 import 'package:tdah_app/data/sync_repository.dart';
 import 'package:tdah_app/data/task_repository.dart';
 
