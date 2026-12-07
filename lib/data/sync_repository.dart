@@ -532,6 +532,7 @@ class SyncRepository {
   ) async {
     var changed = 0;
     final appliedCards = <Map<String, dynamic>>[];
+    final appliedBoards = <Map<String, dynamic>>[];
     for (final part in _boardParts) {
       final table = _tableNamed(part.table);
       final columns = {for (final c in table.$columns) c.$name};
@@ -591,6 +592,27 @@ class SyncRepository {
           );
         }
         if (part.kind == 'cartao') appliedCards.add(r);
+        if (part.kind == 'quadro') appliedBoards.add(r);
+      }
+    }
+
+    // Task ligada ao quadro. Arquivo de versão antiga (sem `refs`) mantém
+    // a ligação deste aparelho.
+    final withRefs = [
+      for (final r in appliedBoards)
+        if (r['refs'] is Map) r,
+    ];
+    if (withRefs.isNotEmpty) {
+      final tasks = {
+        for (final t in await _db.select(_db.tasks).get()) t.syncId: t.id,
+      };
+      final boards = await _idsBySync('boards');
+      for (final r in withRefs) {
+        final id = boards[r['syncId']];
+        if (id == null) continue;
+        await (_db.update(_db.boards)..where((b) => b.id.equals(id))).write(
+          BoardsCompanion(taskId: Value(tasks[(r['refs'] as Map)['task']])),
+        );
       }
     }
 
@@ -707,6 +729,7 @@ class SyncRepository {
               if (!_reservedColumns.contains(key) && key != part.parentColumn)
                 key: value,
           },
+          if (part.kind == 'quadro') 'refs': {'task': taskSync[row['task_id']]},
           if (part.kind == 'cartao') ...{
             'refs': {
               'capa': syncOf['anexo']![row['cover_attachment_id']],

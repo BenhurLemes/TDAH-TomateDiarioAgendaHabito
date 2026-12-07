@@ -866,6 +866,25 @@ class _ChecklistViewState extends State<_ChecklistView> {
     super.dispose();
   }
 
+  /// Marca o item. Se isso fez a task do quadro do dia, avisa e deixa
+  /// desfazer (só a task; o item continua marcado).
+  Future<void> _toggle(ChecklistItem item, bool done) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final task = await widget.repo.setChecklistItemDone(item.id, done);
+    if (task == null) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        timedSnackBar(
+          content: Text('"${task.title}" feita hoje'),
+          action: SnackBarAction(
+            label: 'Desfazer',
+            onPressed: () => widget.repo.tasks.setDone(task.id, false),
+          ),
+        ),
+      );
+  }
+
   Future<void> _add() async {
     final t = _item.text.trim();
     if (t.isEmpty) return;
@@ -950,11 +969,7 @@ class _ChecklistViewState extends State<_ChecklistView> {
         for (final i in v.items)
           Row(
             children: [
-              Checkbox(
-                value: i.done,
-                onChanged: (d) =>
-                    widget.repo.setChecklistItemDone(i.id, d ?? false),
-              ),
+              Checkbox(value: i.done, onChanged: (d) => _toggle(i, d ?? false)),
               Expanded(
                 child: InkWell(
                   onTap: () async {

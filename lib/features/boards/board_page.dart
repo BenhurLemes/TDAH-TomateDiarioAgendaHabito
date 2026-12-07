@@ -1,8 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/board_repository.dart';
+import '../../data/database.dart';
 import '../../ui/app_theme.dart';
 import '../../ui/widgets.dart';
+import '../pomodoro/pomodoro_page.dart' show showTaskPicker;
+import '../tasks/task_editor_sheet.dart' show showTaskEditor;
 import 'board_widgets.dart';
 import 'boards_page.dart';
 import 'card_page.dart';
@@ -63,6 +66,18 @@ class _BoardPageState extends State<BoardPage> {
     final r = await showBoardDialog(context, board: view.board);
     if (r == null) return;
     await widget.repo.updateBoard(view.board.id, name: r.$1, color: r.$2);
+  }
+
+  Future<void> _linkTask(BoardView view) async {
+    final task = await showTaskPicker(
+      context,
+      widget.repo.tasks,
+      title:
+          'Qual task este quadro cumpre? Marcar um item de checklist '
+          'de qualquer cartão conta como feita a do dia.',
+    );
+    if (task == null) return;
+    await widget.repo.linkBoardTask(view.board.id, task.id);
   }
 
   Future<void> _deleteBoard(BoardView view) async {
@@ -146,19 +161,50 @@ class _BoardPageState extends State<BoardPage> {
                 onSelected: (v) => switch (v) {
                   'lista' => _addList(),
                   'editar' => _editBoard(view),
+                  'task' => _linkTask(view),
+                  'desligar' => widget.repo.linkBoardTask(view.board.id, null),
                   'apagar' => _deleteBoard(view),
                   _ => null,
                 },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'lista', child: Text('Nova lista')),
-                  PopupMenuItem(
+                itemBuilder: (_) => [
+                  const PopupMenuItem(
+                    value: 'lista',
+                    child: Text('Nova lista'),
+                  ),
+                  const PopupMenuItem(
                     value: 'editar',
                     child: Text('Nome e cor do quadro'),
                   ),
-                  PopupMenuItem(value: 'apagar', child: Text('Apagar quadro')),
+                  PopupMenuItem(
+                    value: 'task',
+                    child: Text(
+                      view.board.taskId == null
+                          ? 'Ligar a uma task'
+                          : 'Trocar a task ligada',
+                    ),
+                  ),
+                  if (view.board.taskId != null)
+                    const PopupMenuItem(
+                      value: 'desligar',
+                      child: Text('Desligar a task'),
+                    ),
+                  const PopupMenuItem(
+                    value: 'apagar',
+                    child: Text('Apagar quadro'),
+                  ),
                 ],
               ),
             ],
+            bottom: view.task == null
+                ? null
+                : _LinkedTaskBar(
+                    task: view.task!,
+                    onTap: () => showTaskEditor(
+                      context,
+                      widget.repo.tasks,
+                      task: view.task,
+                    ),
+                  ),
           ),
           body: DecoratedBox(
             decoration: BoxDecoration(
@@ -660,6 +706,61 @@ class CardTile extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Faixa embaixo do título: a task que o quadro cumpre e se a de hoje já
+/// está feita.
+class _LinkedTaskBar extends StatelessWidget implements PreferredSizeWidget {
+  const _LinkedTaskBar({required this.task, required this.onTap});
+
+  final Task task;
+  final VoidCallback onTap;
+
+  @override
+  Size get preferredSize => const Size.fromHeight(40);
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final now = DateTime.now();
+    final tomorrow = DateTime(now.year, now.month, now.day + 1);
+    final due = task.dueAt;
+    // Feita hoje: a pendente atual é para depois de hoje (ou já concluída).
+    final doneToday =
+        task.completedAt != null || (due != null && !due.isBefore(tomorrow));
+    return InkWell(
+      onTap: onTap,
+      child: SizedBox(
+        height: preferredSize.height,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Space.lg),
+          child: Row(
+            children: [
+              Icon(
+                doneToday ? Icons.task_alt : Icons.link,
+                size: 18,
+                color: doneToday ? scheme.success : scheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: Space.sm),
+              Expanded(
+                child: Text(
+                  doneToday
+                      ? 'Conta para "${task.title}" · feita hoje'
+                      : 'Conta para "${task.title}" · falta a de hoje',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
