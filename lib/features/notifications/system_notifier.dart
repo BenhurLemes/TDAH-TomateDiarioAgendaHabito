@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
@@ -62,6 +63,12 @@ abstract class Notifier {
   /// Deixa fixa na barra de notificações a contagem do pomodoro (ou tira,
   /// com `null`). Só faz algo onde o sistema tem contagem (Android).
   Future<void> showTimer(PomodoroTimerNotice? notice);
+
+  /// Tira um aviso que já apareceu (desliga o alarme que está tocando).
+  Future<void> dismiss(int id);
+
+  /// O aviso ainda está na barra? `null` quando o sistema não diz.
+  Future<bool?> isShowing(int id);
 }
 
 /// Avisos de verdade, pelo `flutter_local_notifications`.
@@ -80,6 +87,10 @@ class SystemNotifier implements Notifier {
   /// Clicaram num aviso com o app rodando (ex.: trazer a janela de volta da
   /// bandeja no Linux).
   final void Function()? onOpen;
+
+  /// Desativaram o alarme pelo próprio aviso (Windows e Linux; no Android
+  /// o botão fecha o aviso sem passar pelo app).
+  void Function()? onAlarmDismissed;
   final _plugin = FlutterLocalNotificationsPlugin();
 
   /// O que já foi entregue ao sistema, por número. `null` até a primeira
@@ -117,8 +128,11 @@ class SystemNotifier implements Notifier {
           ),
         ),
         onDidReceiveNotificationResponse: (r) {
-          // "Dispensar" só fecha o aviso; o resto traz o app.
-          if (r.actionId == _dismissAction) return;
+          // "Dispensar"/"Desativar" só fecha o aviso; o resto traz o app.
+          if (r.actionId == _dismissAction) {
+            if (r.payload == 'alarme') onAlarmDismissed?.call();
+            return;
+          }
           onOpen?.call();
         },
       );
@@ -240,6 +254,7 @@ class SystemNotifier implements Notifier {
       title: r.title,
       body: r.body,
       notificationDetails: _details(r.channel),
+      payload: _payload(r),
       androidScheduleMode: _exact
           ? AndroidScheduleMode.exactAllowWhileIdle
           : AndroidScheduleMode.inexactAllowWhileIdle,
@@ -254,7 +269,38 @@ class SystemNotifier implements Notifier {
       title: r.title,
       body: r.body,
       notificationDetails: _details(r.channel),
+      payload: _payload(r),
     );
+  }
+
+  /// O Android lê isto para abrir o app por cima da tela de bloqueio só
+  /// quando é o alarme (`MainActivity`).
+  static String? _payload(PlannedReminder r) =>
+      r.channel == ReminderChannel.alarme ? 'alarme' : null;
+
+  @override
+  Future<void> dismiss(int id) async {
+    if (!_ready) return;
+    _timers.remove(id)?.cancel();
+    await _plugin.cancel(id: id);
+  }
+
+  @override
+  Future<bool?> isShowing(int id) async {
+    if (!_ready || !_isAndroid) return null;
+    try {
+      final active = await _android?.getActiveNotifications();
+      if (active == null) return null;
+      return active.any((n) => n.id == id);
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Android 14+: liberar o alarme em tela cheia (abre os ajustes).
+  Future<void> requestFullScreen() async {
+    if (!_ready || !_isAndroid) return;
+    await _android?.requestFullScreenIntentPermission();
   }
 
   PomodoroTimerNotice? _timer;
@@ -314,6 +360,9 @@ class SystemNotifier implements Notifier {
   /// Botão do aviso do Windows que só fecha o aviso.
   static const _dismissAction = 'dispensar';
 
+  /// Android: FLAG_INSISTENT, o som repete até o aviso sair da barra.
+  static final _insistent = Int32List.fromList([4]);
+
   /// No Windows o aviso comum aparece uns 5 segundos no canto e vai para a
   /// central (fácil de perder: às vezes só se ouve o som). Por isso os avisos
   /// usam o cenário de lembrete/alarme: abrem grandes e ficam na tela até
@@ -353,10 +402,61 @@ class SystemNotifier implements Notifier {
             priority: Priority.high,
             category: AndroidNotificationCategory.alarm,
           ),
-          // Alarme: fica na tela e toca em repetição até dispensar.
           windows: const WindowsNotificationDetails(
-            scenario: WindowsNotificationScenario.alarm,
+            scenario: WindowsNotificationScenario.reminder,
             actions: _windowsButtons,
+          ),
+        ),
+        // Como alarme de celular: toca o som de alarme em repetição até
+        // tocar em "Desativar". No Android abre em tela cheia (inclusive com
+        // a tela bloqueada) e usa o volume do alarme.
+        ReminderChannel.alarme => NotificationDetails(
+          android: AndroidNotificationDetails(
+            'pomodoro_alarme',
+            'Pomodoro: alarme',
+            channelDescription:
+                'Fim do foco e da pausa tocando como alarme até desativar',
+            importance: Importance.max,
+            priority: Priority.max,
+            category: AndroidNotificationCategory.alarm,
+            fullScreenIntent: true,
+            audioAttributesUsage: AudioAttributesUsage.alarm,
+            sound: const UriAndroidNotificationSound(
+              'content://settings/system/alarm_alert',
+            ),
+            enableVibration: true,
+            vibrationPattern: Int64List.fromList([0, 800, 600, 800, 600]),
+            additionalFlags: _insistent,
+            ongoing: true,
+            autoCancel: false,
+            visibility: NotificationVisibility.public,
+            actions: const [
+              AndroidNotificationAction(
+                _dismissAction,
+                'Desativar',
+                cancelNotification: true,
+              ),
+            ],
+          ),
+          windows: WindowsNotificationDetails(
+            scenario: WindowsNotificationScenario.alarm,
+            actions: const [
+              WindowsAction(content: 'Abrir', arguments: 'abrir'),
+              WindowsAction(content: 'Desativar', arguments: _dismissAction),
+            ],
+            audio: WindowsNotificationAudio.preset(
+              sound: WindowsNotificationSound.alarm1,
+              shouldLoop: true,
+            ),
+          ),
+          // Linux: fica até fechar; o som em repetição quem toca é o app.
+          linux: const LinuxNotificationDetails(
+            urgency: LinuxNotificationUrgency.critical,
+            resident: true,
+            suppressSound: true,
+            actions: [
+              LinuxNotificationAction(key: _dismissAction, label: 'Desativar'),
+            ],
           ),
         ),
       };

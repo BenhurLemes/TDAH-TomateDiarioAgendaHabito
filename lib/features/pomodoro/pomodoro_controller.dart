@@ -32,13 +32,41 @@ class PomodoroController extends ChangeNotifier {
   Future<void> _pending = Future.value();
   final _phaseEnded = StreamController<PomodoroPhase>.broadcast();
   final _showRequested = StreamController<void>.broadcast();
+  PomodoroPhase? _ringing;
+  DateTime? _ringingSince;
 
+  /// Tempos padrão e ajustes do pomodoro (Foco > ⚙).
   PomodoroSettings get settings => _settings;
+
+  /// Tempos em uso agora: os "só desta vez", se houver, senão os padrão.
+  PomodoroSettings get timing {
+    final c = _state.customTimes;
+    if (c == null) return _settings;
+    return _settings.copyWith(
+      focusMinutes: c.focusMinutes,
+      shortBreakMinutes: c.shortBreakMinutes,
+      longBreakMinutes: c.longBreakMinutes,
+    );
+  }
+
+  /// Está usando tempos diferentes dos padrão.
+  bool get hasCustomTimes => _state.customTimes != null;
   PomodoroPhase get phase => _state.phase;
   int? get taskId => _state.taskId;
   int get blocksInCycle => _state.blocksInCycle;
   bool get isPaused => _state.pausedRemaining != null;
   bool get isRunning => _state.endsAt != null;
+
+  /// O alarme está tocando: a fase que acabou (foco ou pausa) e espera o
+  /// usuário tocar em "Desativar". `null` quando nada toca.
+  PomodoroPhase? get ringing => _ringing;
+
+  /// Quando a fase que está tocando acabou.
+  DateTime? get ringingSince => _ringing == null ? null : _ringingSince;
+
+  /// Até quanto tempo depois do fim de uma fase o alarme ainda começa a
+  /// tocar ao abrir o app (passou disso, o aviso do sistema já tocou).
+  static const alarmWindow = Duration(minutes: 2);
 
   /// Fase que acabou de terminar (para tocar um som ou avisar).
   Stream<PomodoroPhase> get phaseEnded => _phaseEnded.stream;
@@ -47,13 +75,13 @@ class PomodoroController extends ChangeNotifier {
   Stream<void> get showRequested => _showRequested.stream;
 
   /// Duração total da fase atual.
-  Duration get total => _settings.durationOf(phase);
+  Duration get total => timing.durationOf(phase);
 
   /// Quanto falta na fase atual.
   Duration get remaining {
     if (_state.pausedRemaining != null) return _state.pausedRemaining!;
     final ends = _state.endsAt;
-    if (ends == null) return _settings.durationOf(PomodoroPhase.foco);
+    if (ends == null) return timing.durationOf(PomodoroPhase.foco);
     final left = ends.difference(_clock());
     return left.isNegative ? Duration.zero : left;
   }
@@ -85,10 +113,11 @@ class PomodoroController extends ChangeNotifier {
 
   /// Começa um bloco de foco (também serve para encerrar uma pausa antes).
   void startFocus() {
+    _ringing = null;
     _set(
       _copy(
         phase: PomodoroPhase.foco,
-        endsAt: () => _clock().add(_settings.durationOf(PomodoroPhase.foco)),
+        endsAt: () => _clock().add(timing.durationOf(PomodoroPhase.foco)),
         pausedRemaining: () => null,
         // Pular a pausa longa também fecha o ciclo.
         blocksInCycle: phase == PomodoroPhase.pausaLonga ? 0 : null,
@@ -101,10 +130,11 @@ class PomodoroController extends ChangeNotifier {
   void startBreak(PomodoroPhase kind) {
     assert(kind.isBreak);
     if (!kind.isBreak) return;
+    _ringing = null;
     _set(
       _copy(
         phase: kind,
-        endsAt: () => _clock().add(_settings.durationOf(kind)),
+        endsAt: () => _clock().add(timing.durationOf(kind)),
         pausedRemaining: () => null,
       ),
     );
@@ -124,6 +154,7 @@ class PomodoroController extends ChangeNotifier {
   /// Para tudo. No foco, o bloco não conta; depois de uma pausa longa o
   /// ciclo recomeça.
   void stop() {
+    _ringing = null;
     final wasLong = phase == PomodoroPhase.pausaLonga;
     _set(
       _copy(
@@ -134,6 +165,28 @@ class PomodoroController extends ChangeNotifier {
       ),
     );
   }
+
+  /// Desliga o alarme que está tocando (o pomodoro segue como está).
+  void dismissAlarm() {
+    if (_ringing == null) return;
+    _ringing = null;
+    notifyListeners();
+  }
+
+  /// Usa outros tempos de foco e pausa só desta vez (o padrão continua
+  /// guardado). Vale a partir do próximo foco ou pausa; o que está
+  /// correndo agora segue com o tempo que começou. Igual ao padrão = volta
+  /// ao padrão.
+  void setCustomTimes(PomodoroSettings times) {
+    final same =
+        times.focusMinutes == _settings.focusMinutes &&
+        times.shortBreakMinutes == _settings.shortBreakMinutes &&
+        times.longBreakMinutes == _settings.longBreakMinutes;
+    _set(_copy(customTimes: () => same ? null : times));
+  }
+
+  /// Volta aos tempos padrão.
+  void useDefaultTimes() => _set(_copy(customTimes: () => null));
 
   Future<void> saveSettings(PomodoroSettings s) async {
     _settings = s;
@@ -146,9 +199,11 @@ class PomodoroController extends ChangeNotifier {
   void tick() {
     final now = _clock();
     final ended = <PomodoroPhase>[];
+    DateTime? lastEnd;
     var s = _state;
     while (s.endsAt != null && !now.isBefore(s.endsAt!)) {
       final end = s.endsAt!;
+      lastEnd = end;
       ended.add(s.phase);
       if (s.phase == PomodoroPhase.foco) {
         final taskId = s.taskId;
@@ -160,7 +215,7 @@ class PomodoroController extends ChangeNotifier {
         s = _copyOf(
           s,
           phase: next,
-          endsAt: () => end.add(_settings.durationOf(next)),
+          endsAt: () => end.add(timing.durationOf(next)),
           blocksInCycle: blocks,
         );
       } else {
@@ -175,6 +230,12 @@ class PomodoroController extends ChangeNotifier {
     if (ended.isEmpty) {
       if (isRunning) notifyListeners();
       return;
+    }
+    // Alarme: só se a fase acabou agora há pouco (com o app fechado por
+    // horas, o aviso do sistema já tocou na hora certa).
+    if (_settings.alarm && now.difference(lastEnd!) < alarmWindow) {
+      _ringing = ended.last;
+      _ringingSince = lastEnd;
     }
     _set(s);
     _phaseEnded.add(ended.last);
@@ -202,6 +263,7 @@ class PomodoroController extends ChangeNotifier {
     Duration? Function()? pausedRemaining,
     int? Function()? taskId,
     int? blocksInCycle,
+    PomodoroSettings? Function()? customTimes,
   }) => _copyOf(
     _state,
     phase: phase,
@@ -209,6 +271,7 @@ class PomodoroController extends ChangeNotifier {
     pausedRemaining: pausedRemaining,
     taskId: taskId,
     blocksInCycle: blocksInCycle,
+    customTimes: customTimes,
   );
 
   static PomodoroState _copyOf(
@@ -218,6 +281,7 @@ class PomodoroController extends ChangeNotifier {
     Duration? Function()? pausedRemaining,
     int? Function()? taskId,
     int? blocksInCycle,
+    PomodoroSettings? Function()? customTimes,
   }) => PomodoroState(
     phase: phase ?? s.phase,
     endsAt: endsAt != null ? endsAt() : s.endsAt,
@@ -226,6 +290,7 @@ class PomodoroController extends ChangeNotifier {
         : s.pausedRemaining,
     taskId: taskId != null ? taskId() : s.taskId,
     blocksInCycle: blocksInCycle ?? s.blocksInCycle,
+    customTimes: customTimes != null ? customTimes() : s.customTimes,
   );
 
   @override

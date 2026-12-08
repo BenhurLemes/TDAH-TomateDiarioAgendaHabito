@@ -52,6 +52,15 @@ class FakeNotifier implements Notifier {
   @override
   Future<void> showTimer(PomodoroTimerNotice? notice) async =>
       timers.add(notice);
+
+  final dismissed = <int>[];
+  bool? showing;
+
+  @override
+  Future<void> dismiss(int id) async => dismissed.add(id);
+
+  @override
+  Future<bool?> isShowing(int id) async => showing;
 }
 
 void main() {

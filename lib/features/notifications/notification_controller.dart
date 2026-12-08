@@ -214,7 +214,7 @@ class NotificationController extends ChangeNotifier {
         list = ReminderRepository.planPomodoro(
           phase: p.phase,
           endsAt: endsAt,
-          settings: p.settings,
+          settings: p.timing,
           blocksInCycle: p.blocksInCycle,
           taskTitle: title,
         );

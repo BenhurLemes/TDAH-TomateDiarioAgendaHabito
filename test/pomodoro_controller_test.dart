@@ -214,5 +214,102 @@ void main() {
     expect(again.settings.focusMinutes, 50);
     expect(again.settings.shortBreakMinutes, 10);
     expect(again.settings.blocksBeforeLongBreak, 4);
+    expect(again.settings.alarm, isTrue);
+    expect(again.settings.autoFloat, isFalse);
+    await again.saveSettings(
+      again.settings.copyWith(alarm: false, autoFloat: true),
+    );
+    final third = make();
+    await third.load();
+    expect(third.settings.alarm, isFalse);
+    expect(third.settings.autoFloat, isTrue);
+  });
+
+  test('alarme toca no fim da fase e espera desativar', () async {
+    final c = make();
+    await c.load();
+    c.startFocus();
+    expect(c.ringing, isNull);
+    now = now.add(const Duration(minutes: 25));
+    c.tick();
+    expect(c.ringing, PomodoroPhase.foco);
+    expect(c.ringingSince, DateTime(2026, 12, 1, 9, 25));
+    // Continua tocando enquanto a pausa corre.
+    now = now.add(const Duration(minutes: 1));
+    c.tick();
+    expect(c.ringing, PomodoroPhase.foco);
+    c.dismissAlarm();
+    expect(c.ringing, isNull);
+    expect(c.phase, PomodoroPhase.pausaCurta);
+
+    // Fim da pausa toca de novo; começar o foco também desliga.
+    now = now.add(const Duration(minutes: 4));
+    c.tick();
+    expect(c.ringing, PomodoroPhase.pausaCurta);
+    c.startFocus();
+    expect(c.ringing, isNull);
+  });
+
+  test('alarme não toca se a fase acabou há muito tempo', () async {
+    final first = make();
+    await first.load();
+    first.startFocus();
+    await first.flush();
+    // Abre o app 40 min depois: a pausa já acabou faz tempo.
+    now = now.add(const Duration(minutes: 40));
+    final second = make();
+    await second.load();
+    expect(second.phase, PomodoroPhase.parado);
+    expect(second.ringing, isNull);
+
+    // Abre logo depois do fim: toca.
+    second.startFocus();
+    await second.flush();
+    now = now.add(const Duration(minutes: 25, seconds: 30));
+    final third = make();
+    await third.load();
+    expect(third.ringing, PomodoroPhase.foco);
+  });
+
+  test('alarme desligado nos ajustes não toca', () async {
+    final c = make();
+    await c.load();
+    await c.saveSettings(c.settings.copyWith(alarm: false));
+    c.startFocus();
+    now = now.add(const Duration(minutes: 25));
+    c.tick();
+    expect(c.phase, PomodoroPhase.pausaCurta);
+    expect(c.ringing, isNull);
+  });
+
+  test('tempos só desta vez: usa outros e volta ao padrão', () async {
+    final c = make();
+    await c.load();
+    c.setCustomTimes(
+      c.settings.copyWith(focusMinutes: 50, shortBreakMinutes: 10),
+    );
+    expect(c.hasCustomTimes, isTrue);
+    expect(c.settings.focusMinutes, 25);
+    c.startFocus();
+    expect(c.remaining, const Duration(minutes: 50));
+    now = now.add(const Duration(minutes: 50));
+    c.tick();
+    expect(c.phase, PomodoroPhase.pausaCurta);
+    expect(c.remaining, const Duration(minutes: 10));
+    await c.flush();
+
+    // Sobrevive a fechar e abrir o app.
+    final again = make();
+    await again.load();
+    expect(again.timing.focusMinutes, 50);
+
+    again.useDefaultTimes();
+    expect(again.hasCustomTimes, isFalse);
+    again.startFocus();
+    expect(again.remaining, const Duration(minutes: 25));
+
+    // Escolher o mesmo do padrão não conta como diferente.
+    again.setCustomTimes(again.settings);
+    expect(again.hasCustomTimes, isFalse);
   });
 }
