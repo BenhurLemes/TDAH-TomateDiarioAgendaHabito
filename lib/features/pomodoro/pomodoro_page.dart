@@ -43,7 +43,8 @@ class PomodoroPage extends StatelessWidget {
             onPressed: () => showPomodoroSettings(
               context,
               controller,
-              pipAvailable: floating?.isAndroid ?? false,
+              pipAvailable: floating?.supported ?? false,
+              desktop: floating?.isDesktop ?? false,
             ),
           ),
         ],
@@ -290,7 +291,11 @@ class _TimesCard extends StatelessWidget {
                 const SizedBox(width: Space.md),
                 Expanded(
                   child: Text(
-                    custom ? 'Tempos só desta vez' : 'Tempos padrão',
+                    custom
+                        ? 'Tempos só desta vez'
+                        : c.hasTaskTimes
+                        ? 'Tempos desta task'
+                        : 'Tempos padrão',
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                 ),
@@ -335,23 +340,55 @@ class _TimesCard extends StatelessWidget {
   }
 
   Future<void> _edit(BuildContext context) async {
-    final result = await showDialog<PomodoroSettings>(
-      context: context,
-      builder: (context) => _TimesDialog(
-        initial: controller.timing,
-        running: controller.phase != PomodoroPhase.parado,
-      ),
+    final result = await showPomodoroTimesDialog(
+      context,
+      initial: controller.timing,
+      title: 'Tempos só desta vez',
+      note: controller.phase != PomodoroPhase.parado
+          ? 'Vale a partir do próximo foco ou pausa. O tempo padrão '
+                'continua guardado; volte a ele quando quiser.'
+          : 'O tempo padrão continua guardado; volte a ele quando quiser.',
     );
-    if (result != null) controller.setCustomTimes(result);
+    if (result?.times case final t?) controller.setCustomTimes(t);
   }
 }
 
-/// Muda os tempos só desta vez (o padrão fica guardado no ⚙).
+/// Resposta do [showPomodoroTimesDialog]: [times] `null` = usar o padrão.
+class PomodoroTimesChoice {
+  const PomodoroTimesChoice(this.times);
+  final PomodoroSettings? times;
+}
+
+/// Escolhe tempos de foco e pausas. Com [offerDefault], tem também o botão
+/// "Usar o padrão". `null` = cancelou.
+Future<PomodoroTimesChoice?> showPomodoroTimesDialog(
+  BuildContext context, {
+  required PomodoroSettings initial,
+  required String title,
+  required String note,
+  bool offerDefault = false,
+}) => showDialog<PomodoroTimesChoice>(
+  context: context,
+  builder: (context) => _TimesDialog(
+    initial: initial,
+    title: title,
+    note: note,
+    offerDefault: offerDefault,
+  ),
+);
+
 class _TimesDialog extends StatefulWidget {
-  const _TimesDialog({required this.initial, required this.running});
+  const _TimesDialog({
+    required this.initial,
+    required this.title,
+    required this.note,
+    required this.offerDefault,
+  });
 
   final PomodoroSettings initial;
-  final bool running;
+  final String title;
+  final String note;
+  final bool offerDefault;
 
   @override
   State<_TimesDialog> createState() => _TimesDialogState();
@@ -363,7 +400,7 @@ class _TimesDialogState extends State<_TimesDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Tempos só desta vez'),
+      title: Text(widget.title),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -399,11 +436,7 @@ class _TimesDialogState extends State<_TimesDialog> {
             ),
             const SizedBox(height: Space.sm),
             Text(
-              widget.running
-                  ? 'Vale a partir do próximo foco ou pausa. O tempo padrão '
-                        'continua guardado; volte a ele quando quiser.'
-                  : 'O tempo padrão continua guardado; volte a ele quando '
-                        'quiser.',
+              widget.note,
               style: TextStyle(
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
@@ -416,8 +449,14 @@ class _TimesDialogState extends State<_TimesDialog> {
           onPressed: () => Navigator.pop(context),
           child: const Text('Cancelar'),
         ),
+        if (widget.offerDefault)
+          TextButton(
+            onPressed: () =>
+                Navigator.pop(context, const PomodoroTimesChoice(null)),
+            child: const Text('Usar o padrão'),
+          ),
         FilledButton(
-          onPressed: () => Navigator.pop(context, _s),
+          onPressed: () => Navigator.pop(context, PomodoroTimesChoice(_s)),
           child: const Text('Usar'),
         ),
       ],
@@ -436,7 +475,7 @@ class _TaskCard extends StatelessWidget {
   Future<void> _pick(BuildContext context) async {
     final picked = await showTaskPicker(context, _tasks);
     if (picked == null) return;
-    controller.selectTask(picked.id);
+    controller.selectTask(picked.id, task: picked);
   }
 
   Future<void> _finish(BuildContext context, Task task) async {
@@ -637,19 +676,28 @@ Future<void> showPomodoroSettings(
   BuildContext context,
   PomodoroController controller, {
   bool pipAvailable = false,
+  bool desktop = false,
 }) async {
   final result = await showDialog<PomodoroSettings>(
     context: context,
     builder: (context) => _SettingsDialog(
       initial: controller.settings,
       pipAvailable: pipAvailable,
+      desktop: desktop,
     ),
   );
   if (result != null) await controller.saveSettings(result);
 }
 
 class _SettingsDialog extends StatefulWidget {
-  const _SettingsDialog({required this.initial, this.pipAvailable = false});
+  const _SettingsDialog({
+    required this.initial,
+    this.pipAvailable = false,
+    this.desktop = false,
+  });
+
+  /// Computador: a janela flutua ao minimizar/fechar.
+  final bool desktop;
 
   final PomodoroSettings initial;
 

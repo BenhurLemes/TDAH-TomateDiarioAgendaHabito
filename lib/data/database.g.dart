@@ -109,6 +109,17 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, Task> {
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _pomodoroTimesMeta = const VerificationMeta(
+    'pomodoroTimes',
+  );
+  @override
+  late final GeneratedColumn<String> pomodoroTimes = GeneratedColumn<String>(
+    'pomodoro_times',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _completedPomodorosMeta =
       const VerificationMeta('completedPomodoros');
   @override
@@ -208,6 +219,7 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, Task> {
     dueHasTime,
     reminderMinutes,
     estimatedPomodoros,
+    pomodoroTimes,
     completedPomodoros,
     recurrence,
     repeatedFromId,
@@ -282,6 +294,15 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, Task> {
         estimatedPomodoros.isAcceptableOrUnknown(
           data['estimated_pomodoros']!,
           _estimatedPomodorosMeta,
+        ),
+      );
+    }
+    if (data.containsKey('pomodoro_times')) {
+      context.handle(
+        _pomodoroTimesMeta,
+        pomodoroTimes.isAcceptableOrUnknown(
+          data['pomodoro_times']!,
+          _pomodoroTimesMeta,
         ),
       );
     }
@@ -383,6 +404,10 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, Task> {
         DriftSqlType.int,
         data['${effectivePrefix}estimated_pomodoros'],
       )!,
+      pomodoroTimes: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}pomodoro_times'],
+      ),
       completedPomodoros: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}completed_pomodoros'],
@@ -453,6 +478,11 @@ class Task extends DataClass implements Insertable<Task> {
   /// [noTaskReminder] = não avisar esta task.
   final int? reminderMinutes;
   final int estimatedPomodoros;
+
+  /// Tempos do pomodoro próprios da task, "foco/pausa curta/pausa longa"
+  /// em minutos (ex.: "50/10/20"; ver `PomodoroSettings.withTaskTimes`).
+  /// Nulo = os tempos padrão do Foco.
+  final String? pomodoroTimes;
   final int completedPomodoros;
 
   /// Rotina: se não for nulo, ao concluir a task nasce a próxima ocorrência
@@ -488,6 +518,7 @@ class Task extends DataClass implements Insertable<Task> {
     required this.dueHasTime,
     this.reminderMinutes,
     required this.estimatedPomodoros,
+    this.pomodoroTimes,
     required this.completedPomodoros,
     this.recurrence,
     this.repeatedFromId,
@@ -519,6 +550,9 @@ class Task extends DataClass implements Insertable<Task> {
       map['reminder_minutes'] = Variable<int>(reminderMinutes);
     }
     map['estimated_pomodoros'] = Variable<int>(estimatedPomodoros);
+    if (!nullToAbsent || pomodoroTimes != null) {
+      map['pomodoro_times'] = Variable<String>(pomodoroTimes);
+    }
     map['completed_pomodoros'] = Variable<int>(completedPomodoros);
     if (!nullToAbsent || recurrence != null) {
       map['recurrence'] = Variable<String>(
@@ -559,6 +593,9 @@ class Task extends DataClass implements Insertable<Task> {
           ? const Value.absent()
           : Value(reminderMinutes),
       estimatedPomodoros: Value(estimatedPomodoros),
+      pomodoroTimes: pomodoroTimes == null && nullToAbsent
+          ? const Value.absent()
+          : Value(pomodoroTimes),
       completedPomodoros: Value(completedPomodoros),
       recurrence: recurrence == null && nullToAbsent
           ? const Value.absent()
@@ -597,6 +634,7 @@ class Task extends DataClass implements Insertable<Task> {
       dueHasTime: serializer.fromJson<bool>(json['dueHasTime']),
       reminderMinutes: serializer.fromJson<int?>(json['reminderMinutes']),
       estimatedPomodoros: serializer.fromJson<int>(json['estimatedPomodoros']),
+      pomodoroTimes: serializer.fromJson<String?>(json['pomodoroTimes']),
       completedPomodoros: serializer.fromJson<int>(json['completedPomodoros']),
       recurrence: serializer.fromJson<Recurrence?>(json['recurrence']),
       repeatedFromId: serializer.fromJson<int?>(json['repeatedFromId']),
@@ -622,6 +660,7 @@ class Task extends DataClass implements Insertable<Task> {
       'dueHasTime': serializer.toJson<bool>(dueHasTime),
       'reminderMinutes': serializer.toJson<int?>(reminderMinutes),
       'estimatedPomodoros': serializer.toJson<int>(estimatedPomodoros),
+      'pomodoroTimes': serializer.toJson<String?>(pomodoroTimes),
       'completedPomodoros': serializer.toJson<int>(completedPomodoros),
       'recurrence': serializer.toJson<Recurrence?>(recurrence),
       'repeatedFromId': serializer.toJson<int?>(repeatedFromId),
@@ -643,6 +682,7 @@ class Task extends DataClass implements Insertable<Task> {
     bool? dueHasTime,
     Value<int?> reminderMinutes = const Value.absent(),
     int? estimatedPomodoros,
+    Value<String?> pomodoroTimes = const Value.absent(),
     int? completedPomodoros,
     Value<Recurrence?> recurrence = const Value.absent(),
     Value<int?> repeatedFromId = const Value.absent(),
@@ -663,6 +703,9 @@ class Task extends DataClass implements Insertable<Task> {
         ? reminderMinutes.value
         : this.reminderMinutes,
     estimatedPomodoros: estimatedPomodoros ?? this.estimatedPomodoros,
+    pomodoroTimes: pomodoroTimes.present
+        ? pomodoroTimes.value
+        : this.pomodoroTimes,
     completedPomodoros: completedPomodoros ?? this.completedPomodoros,
     recurrence: recurrence.present ? recurrence.value : this.recurrence,
     repeatedFromId: repeatedFromId.present
@@ -691,6 +734,9 @@ class Task extends DataClass implements Insertable<Task> {
       estimatedPomodoros: data.estimatedPomodoros.present
           ? data.estimatedPomodoros.value
           : this.estimatedPomodoros,
+      pomodoroTimes: data.pomodoroTimes.present
+          ? data.pomodoroTimes.value
+          : this.pomodoroTimes,
       completedPomodoros: data.completedPomodoros.present
           ? data.completedPomodoros.value
           : this.completedPomodoros,
@@ -722,6 +768,7 @@ class Task extends DataClass implements Insertable<Task> {
           ..write('dueHasTime: $dueHasTime, ')
           ..write('reminderMinutes: $reminderMinutes, ')
           ..write('estimatedPomodoros: $estimatedPomodoros, ')
+          ..write('pomodoroTimes: $pomodoroTimes, ')
           ..write('completedPomodoros: $completedPomodoros, ')
           ..write('recurrence: $recurrence, ')
           ..write('repeatedFromId: $repeatedFromId, ')
@@ -745,6 +792,7 @@ class Task extends DataClass implements Insertable<Task> {
     dueHasTime,
     reminderMinutes,
     estimatedPomodoros,
+    pomodoroTimes,
     completedPomodoros,
     recurrence,
     repeatedFromId,
@@ -767,6 +815,7 @@ class Task extends DataClass implements Insertable<Task> {
           other.dueHasTime == this.dueHasTime &&
           other.reminderMinutes == this.reminderMinutes &&
           other.estimatedPomodoros == this.estimatedPomodoros &&
+          other.pomodoroTimes == this.pomodoroTimes &&
           other.completedPomodoros == this.completedPomodoros &&
           other.recurrence == this.recurrence &&
           other.repeatedFromId == this.repeatedFromId &&
@@ -787,6 +836,7 @@ class TasksCompanion extends UpdateCompanion<Task> {
   final Value<bool> dueHasTime;
   final Value<int?> reminderMinutes;
   final Value<int> estimatedPomodoros;
+  final Value<String?> pomodoroTimes;
   final Value<int> completedPomodoros;
   final Value<Recurrence?> recurrence;
   final Value<int?> repeatedFromId;
@@ -805,6 +855,7 @@ class TasksCompanion extends UpdateCompanion<Task> {
     this.dueHasTime = const Value.absent(),
     this.reminderMinutes = const Value.absent(),
     this.estimatedPomodoros = const Value.absent(),
+    this.pomodoroTimes = const Value.absent(),
     this.completedPomodoros = const Value.absent(),
     this.recurrence = const Value.absent(),
     this.repeatedFromId = const Value.absent(),
@@ -824,6 +875,7 @@ class TasksCompanion extends UpdateCompanion<Task> {
     this.dueHasTime = const Value.absent(),
     this.reminderMinutes = const Value.absent(),
     this.estimatedPomodoros = const Value.absent(),
+    this.pomodoroTimes = const Value.absent(),
     this.completedPomodoros = const Value.absent(),
     this.recurrence = const Value.absent(),
     this.repeatedFromId = const Value.absent(),
@@ -843,6 +895,7 @@ class TasksCompanion extends UpdateCompanion<Task> {
     Expression<bool>? dueHasTime,
     Expression<int>? reminderMinutes,
     Expression<int>? estimatedPomodoros,
+    Expression<String>? pomodoroTimes,
     Expression<int>? completedPomodoros,
     Expression<String>? recurrence,
     Expression<int>? repeatedFromId,
@@ -862,6 +915,7 @@ class TasksCompanion extends UpdateCompanion<Task> {
       if (dueHasTime != null) 'due_has_time': dueHasTime,
       if (reminderMinutes != null) 'reminder_minutes': reminderMinutes,
       if (estimatedPomodoros != null) 'estimated_pomodoros': estimatedPomodoros,
+      if (pomodoroTimes != null) 'pomodoro_times': pomodoroTimes,
       if (completedPomodoros != null) 'completed_pomodoros': completedPomodoros,
       if (recurrence != null) 'recurrence': recurrence,
       if (repeatedFromId != null) 'repeated_from_id': repeatedFromId,
@@ -883,6 +937,7 @@ class TasksCompanion extends UpdateCompanion<Task> {
     Value<bool>? dueHasTime,
     Value<int?>? reminderMinutes,
     Value<int>? estimatedPomodoros,
+    Value<String?>? pomodoroTimes,
     Value<int>? completedPomodoros,
     Value<Recurrence?>? recurrence,
     Value<int?>? repeatedFromId,
@@ -902,6 +957,7 @@ class TasksCompanion extends UpdateCompanion<Task> {
       dueHasTime: dueHasTime ?? this.dueHasTime,
       reminderMinutes: reminderMinutes ?? this.reminderMinutes,
       estimatedPomodoros: estimatedPomodoros ?? this.estimatedPomodoros,
+      pomodoroTimes: pomodoroTimes ?? this.pomodoroTimes,
       completedPomodoros: completedPomodoros ?? this.completedPomodoros,
       recurrence: recurrence ?? this.recurrence,
       repeatedFromId: repeatedFromId ?? this.repeatedFromId,
@@ -945,6 +1001,9 @@ class TasksCompanion extends UpdateCompanion<Task> {
     if (estimatedPomodoros.present) {
       map['estimated_pomodoros'] = Variable<int>(estimatedPomodoros.value);
     }
+    if (pomodoroTimes.present) {
+      map['pomodoro_times'] = Variable<String>(pomodoroTimes.value);
+    }
     if (completedPomodoros.present) {
       map['completed_pomodoros'] = Variable<int>(completedPomodoros.value);
     }
@@ -986,6 +1045,7 @@ class TasksCompanion extends UpdateCompanion<Task> {
           ..write('dueHasTime: $dueHasTime, ')
           ..write('reminderMinutes: $reminderMinutes, ')
           ..write('estimatedPomodoros: $estimatedPomodoros, ')
+          ..write('pomodoroTimes: $pomodoroTimes, ')
           ..write('completedPomodoros: $completedPomodoros, ')
           ..write('recurrence: $recurrence, ')
           ..write('repeatedFromId: $repeatedFromId, ')
@@ -9342,6 +9402,7 @@ typedef $$TasksTableCreateCompanionBuilder = TasksCompanion Function({
   Value<bool> dueHasTime,
   Value<int?> reminderMinutes,
   Value<int> estimatedPomodoros,
+  Value<String?> pomodoroTimes,
   Value<int> completedPomodoros,
   Value<Recurrence?> recurrence,
   Value<int?> repeatedFromId,
@@ -9361,6 +9422,7 @@ typedef $$TasksTableUpdateCompanionBuilder = TasksCompanion Function({
   Value<bool> dueHasTime,
   Value<int?> reminderMinutes,
   Value<int> estimatedPomodoros,
+  Value<String?> pomodoroTimes,
   Value<int> completedPomodoros,
   Value<Recurrence?> recurrence,
   Value<int?> repeatedFromId,
@@ -9446,6 +9508,11 @@ class $$TasksTableFilterComposer extends Composer<_$AppDatabase, $TasksTable> {
 
   ColumnFilters<int> get estimatedPomodoros => $composableBuilder(
     column: $table.estimatedPomodoros,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get pomodoroTimes => $composableBuilder(
+    column: $table.pomodoroTimes,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -9570,6 +9637,11 @@ class $$TasksTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get pomodoroTimes => $composableBuilder(
+    column: $table.pomodoroTimes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get completedPomodoros => $composableBuilder(
     column: $table.completedPomodoros,
     builder: (column) => ColumnOrderings(column),
@@ -9650,6 +9722,11 @@ class $$TasksTableAnnotationComposer
 
   GeneratedColumn<int> get estimatedPomodoros => $composableBuilder(
     column: $table.estimatedPomodoros,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get pomodoroTimes => $composableBuilder(
+    column: $table.pomodoroTimes,
     builder: (column) => column,
   );
 
@@ -9749,6 +9826,7 @@ class $$TasksTableTableManager
                 Value<bool> dueHasTime = const Value.absent(),
                 Value<int?> reminderMinutes = const Value.absent(),
                 Value<int> estimatedPomodoros = const Value.absent(),
+                Value<String?> pomodoroTimes = const Value.absent(),
                 Value<int> completedPomodoros = const Value.absent(),
                 Value<Recurrence?> recurrence = const Value.absent(),
                 Value<int?> repeatedFromId = const Value.absent(),
@@ -9767,6 +9845,7 @@ class $$TasksTableTableManager
                 dueHasTime: dueHasTime,
                 reminderMinutes: reminderMinutes,
                 estimatedPomodoros: estimatedPomodoros,
+                pomodoroTimes: pomodoroTimes,
                 completedPomodoros: completedPomodoros,
                 recurrence: recurrence,
                 repeatedFromId: repeatedFromId,
@@ -9787,6 +9866,7 @@ class $$TasksTableTableManager
                 Value<bool> dueHasTime = const Value.absent(),
                 Value<int?> reminderMinutes = const Value.absent(),
                 Value<int> estimatedPomodoros = const Value.absent(),
+                Value<String?> pomodoroTimes = const Value.absent(),
                 Value<int> completedPomodoros = const Value.absent(),
                 Value<Recurrence?> recurrence = const Value.absent(),
                 Value<int?> repeatedFromId = const Value.absent(),
@@ -9805,6 +9885,7 @@ class $$TasksTableTableManager
                 dueHasTime: dueHasTime,
                 reminderMinutes: reminderMinutes,
                 estimatedPomodoros: estimatedPomodoros,
+                pomodoroTimes: pomodoroTimes,
                 completedPomodoros: completedPomodoros,
                 recurrence: recurrence,
                 repeatedFromId: repeatedFromId,

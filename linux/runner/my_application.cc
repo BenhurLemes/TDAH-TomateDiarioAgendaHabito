@@ -16,6 +16,8 @@ struct _MyApplication {
   // Janela pequena e sempre por cima (cronômetro do pomodoro), e como ela
   // estava antes, para voltar igual.
   gboolean flutuando;
+  // Minimizar ou fechar vira janela flutuante (pomodoro correndo).
+  gboolean flutuar_ao_sair;
   gboolean antes_maximizada;
   gint antes_x, antes_y, antes_largura, antes_altura;
 };
@@ -73,6 +75,12 @@ static void janela_cb(FlMethodChannel* channel, FlMethodCall* call,
     flutuar(self, ligar);
     g_autoptr(FlValue) ok = fl_value_new_bool(TRUE);
     fl_method_call_respond_success(call, ok, nullptr);
+  } else if (g_strcmp0(metodo, "flutuarAoSair") == 0) {
+    FlValue* args = fl_method_call_get_args(call);
+    self->flutuar_ao_sair = args != nullptr &&
+                            fl_value_get_type(args) == FL_VALUE_TYPE_BOOL &&
+                            fl_value_get_bool(args);
+    fl_method_call_respond_success(call, nullptr, nullptr);
   } else if (g_strcmp0(metodo, "trazerParaFrente") == 0) {
     // Alarme: mostra a janela (mesmo escondida na bandeja) e pede atenção.
     if (self->window != nullptr) {
@@ -85,6 +93,49 @@ static void janela_cb(FlMethodChannel* channel, FlMethodCall* call,
   } else {
     fl_method_call_respond_not_implemented(call, nullptr);
   }
+}
+
+// Flutua no lugar de sumir e avisa o Dart para mostrar só o cronômetro.
+static void flutuar_ao_sair(MyApplication* self) {
+  flutuar(self, TRUE);
+  fl_method_channel_invoke_method(self->janela, "flutuou", nullptr, nullptr,
+                                  nullptr, nullptr);
+}
+
+// Fechar a janela com o pomodoro correndo: vira a janela flutuante (antes
+// da bandeja, que esconderia a janela).
+static gboolean delete_cb(GtkWidget* widget, GdkEvent* event,
+                          gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  if (!self->flutuar_ao_sair || self->flutuando) return FALSE;
+  flutuar_ao_sair(self);
+  return TRUE;
+}
+
+// Depois de minimizar: mostra de novo (no Wayland só esconder e mostrar
+// traz a janela de volta) e flutua.
+static gboolean voltar_flutuando(gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  GtkWindow* w = self->window;
+  if (w != nullptr) {
+    gtk_window_deiconify(w);
+    gtk_widget_hide(GTK_WIDGET(w));
+    gtk_widget_show(GTK_WIDGET(w));
+    flutuar_ao_sair(self);
+    gtk_window_present(w);
+  }
+  return G_SOURCE_REMOVE;
+}
+
+static gboolean state_cb(GtkWidget* widget, GdkEventWindowState* event,
+                         gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  if (self->flutuar_ao_sair && !self->flutuando &&
+      (event->changed_mask & GDK_WINDOW_STATE_ICONIFIED) &&
+      (event->new_window_state & GDK_WINDOW_STATE_ICONIFIED)) {
+    g_idle_add(voltar_flutuando, self);
+  }
+  return FALSE;
 }
 
 // Implements GApplication::activate.
@@ -148,6 +199,8 @@ static void my_application_activate(GApplication* application) {
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
 
   self->window = window;
+  g_signal_connect(window, "delete-event", G_CALLBACK(delete_cb), self);
+  g_signal_connect(window, "window-state-event", G_CALLBACK(state_cb), self);
   // O pedido de atenção do alarme sai quando a janela recebe o foco.
   g_signal_connect(window, "focus-in-event",
                    G_CALLBACK(+[](GtkWidget* w, GdkEvent*, gpointer) {

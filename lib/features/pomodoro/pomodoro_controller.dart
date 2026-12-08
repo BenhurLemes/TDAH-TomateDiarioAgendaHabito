@@ -33,14 +33,19 @@ class PomodoroController extends ChangeNotifier {
   final _phaseEnded = StreamController<PomodoroPhase>.broadcast();
   final _showRequested = StreamController<void>.broadcast();
   PomodoroPhase? _ringing;
+
+  /// Tempos próprios da task escolhida (acompanha a task no banco).
+  PomodoroSettings? _taskTimes;
+  StreamSubscription<Task?>? _taskSub;
   DateTime? _ringingSince;
 
   /// Tempos padrão e ajustes do pomodoro (Foco > ⚙).
   PomodoroSettings get settings => _settings;
 
   /// Tempos em uso agora: os "só desta vez", se houver, senão os padrão.
+  /// Ordem: "só desta vez" > tempos da task > padrão.
   PomodoroSettings get timing {
-    final c = _state.customTimes;
+    final c = _state.customTimes ?? _taskTimes;
     if (c == null) return _settings;
     return _settings.copyWith(
       focusMinutes: c.focusMinutes,
@@ -49,8 +54,11 @@ class PomodoroController extends ChangeNotifier {
     );
   }
 
-  /// Está usando tempos diferentes dos padrão.
+  /// Está usando tempos "só desta vez".
   bool get hasCustomTimes => _state.customTimes != null;
+
+  /// A task escolhida tem tempos próprios.
+  bool get hasTaskTimes => _taskTimes != null;
   PomodoroPhase get phase => _state.phase;
   int? get taskId => _state.taskId;
   int get blocksInCycle => _state.blocksInCycle;
@@ -90,6 +98,7 @@ class PomodoroController extends ChangeNotifier {
   Future<void> load() async {
     _settings = await repo.loadSettings();
     _state = await repo.loadState();
+    _watchTask(_state.taskId);
     tick();
     _syncTicker();
     notifyListeners();
@@ -99,14 +108,39 @@ class PomodoroController extends ChangeNotifier {
   Future<void> flush() => _pending;
 
   /// Escolhe a task do foco (ou nenhuma, com `null`) sem mexer no tempo.
-  void selectTask(int? taskId) {
+  /// Com [task] os tempos dela valem na hora (sem esperar o banco).
+  void selectTask(int? taskId, {Task? task}) {
+    if (taskId != _state.taskId || task != null) {
+      _watchTask(taskId);
+      if (task != null && task.id == taskId) {
+        _taskTimes = _settings.withTaskTimes(task.pomodoroTimes);
+      }
+    }
     _set(_copy(taskId: () => taskId));
+  }
+
+  /// Acompanha os tempos próprios da task (se mudarem na edição, valem a
+  /// partir do próximo foco ou pausa).
+  void _watchTask(int? taskId) {
+    _taskSub?.cancel();
+    _taskSub = null;
+    _taskTimes = null;
+    if (taskId == null) return;
+    _taskSub = repo.tasks.watchById(taskId).listen((t) {
+      final times = _settings.withTaskTimes(t?.pomodoroTimes);
+      final same = times == null
+          ? _taskTimes == null
+          : _taskTimes != null && times.sameTimes(_taskTimes!);
+      if (same) return;
+      _taskTimes = times;
+      notifyListeners();
+    }, onError: (Object _) {});
   }
 
   /// Botão "focar" da task: escolhe a task, começa o foco se nada estiver
   /// correndo e pede para mostrar a tela do pomodoro.
   void focusOn(Task task) {
-    selectTask(task.id);
+    selectTask(task.id, task: task);
     if (phase == PomodoroPhase.parado) startFocus();
     _showRequested.add(null);
   }
@@ -178,11 +212,8 @@ class PomodoroController extends ChangeNotifier {
   /// correndo agora segue com o tempo que começou. Igual ao padrão = volta
   /// ao padrão.
   void setCustomTimes(PomodoroSettings times) {
-    final same =
-        times.focusMinutes == _settings.focusMinutes &&
-        times.shortBreakMinutes == _settings.shortBreakMinutes &&
-        times.longBreakMinutes == _settings.longBreakMinutes;
-    _set(_copy(customTimes: () => same ? null : times));
+    final base = _taskTimes ?? _settings;
+    _set(_copy(customTimes: () => times.sameTimes(base) ? null : times));
   }
 
   /// Volta aos tempos padrão.
@@ -295,6 +326,7 @@ class PomodoroController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _taskSub?.cancel();
     _ticker?.cancel();
     _phaseEnded.close();
     _showRequested.close();

@@ -37,6 +37,9 @@ class FlutterWindow : public Win32Window {
   // Janela pequena e sempre por cima (cronômetro do pomodoro).
   bool flutuando_ = false;
 
+  // Minimizar ou fechar vira janela flutuante (pomodoro correndo).
+  bool flutuar_ao_sair_ = false;
+
   // Lugar e tamanho de antes de flutuar, para voltar igual.
   WINDOWPLACEMENT antes_ = {sizeof(WINDOWPLACEMENT)};
 

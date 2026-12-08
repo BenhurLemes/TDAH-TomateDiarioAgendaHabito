@@ -31,7 +31,7 @@ class PomodoroSettings {
     this.longBreakMinutes = 15,
     this.blocksBeforeLongBreak = 4,
     this.alarm = true,
-    this.autoFloat = false,
+    this.autoFloat = true,
   });
 
   final int focusMinutes;
@@ -45,9 +45,35 @@ class PomodoroSettings {
   /// até tocar em "Desativar".
   final bool alarm;
 
-  /// Ao sair do app com o pomodoro correndo, o cronômetro fica numa janela
-  /// flutuante (picture-in-picture, só no Android).
+  /// Ao sair do app (Android) ou minimizar/fechar a janela (Windows e
+  /// Linux) com o pomodoro correndo, o cronômetro fica numa janela
+  /// flutuante por cima de tudo.
   final bool autoFloat;
+
+  /// Tempos próprios de uma task, como ficam no banco ("50/10/20").
+  String get taskTimesText =>
+      '$focusMinutes/$shortBreakMinutes/$longBreakMinutes';
+
+  /// Estes ajustes com os tempos próprios de uma task ([Task.pomodoroTimes]).
+  /// `null` quando a task não tem tempos próprios (ou o texto não serve).
+  PomodoroSettings? withTaskTimes(String? text) {
+    if (text == null) return null;
+    final parts = text.split('/').map(int.tryParse).toList();
+    if (parts.length != 3 || parts.any((m) => m == null || m <= 0)) {
+      return null;
+    }
+    return copyWith(
+      focusMinutes: parts[0],
+      shortBreakMinutes: parts[1],
+      longBreakMinutes: parts[2],
+    );
+  }
+
+  /// Mesmos tempos de foco e pausas.
+  bool sameTimes(PomodoroSettings o) =>
+      o.focusMinutes == focusMinutes &&
+      o.shortBreakMinutes == shortBreakMinutes &&
+      o.longBreakMinutes == longBreakMinutes;
 
   Duration durationOf(PomodoroPhase phase) => Duration(
     minutes: switch (phase) {
