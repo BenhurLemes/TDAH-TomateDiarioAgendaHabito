@@ -125,6 +125,7 @@ class PomodoroState {
     this.pausedRemaining,
     this.taskId,
     this.blocksInCycle = 0,
+    this.customTimes,
   });
 
   final PomodoroPhase phase;
@@ -141,12 +142,17 @@ class PomodoroState {
   /// Blocos de foco feitos desde a última pausa longa.
   final int blocksInCycle;
 
+  /// Tempos "só desta vez" (foco e pausas), no lugar dos padrões até
+  /// voltar ao padrão. `null` = usa os tempos padrão.
+  final PomodoroSettings? customTimes;
+
   Map<String, Object?> toJson() => {
     'fase': phase.name,
     'terminaEm': endsAt?.millisecondsSinceEpoch,
     'faltavaMs': pausedRemaining?.inMilliseconds,
     'task': taskId,
     'blocos': blocksInCycle,
+    'tempos': customTimes?.toJson(),
   };
 
   factory PomodoroState.fromJson(Map<String, Object?> j) {
@@ -161,6 +167,11 @@ class PomodoroState {
       pausedRemaining: left == null ? null : Duration(milliseconds: left),
       taskId: j['task'] as int?,
       blocksInCycle: (j['blocos'] as int?) ?? 0,
+      customTimes: j['tempos'] is Map
+          ? PomodoroSettings.fromJson(
+              (j['tempos'] as Map).cast<String, Object?>(),
+            )
+          : null,
     );
   }
 }

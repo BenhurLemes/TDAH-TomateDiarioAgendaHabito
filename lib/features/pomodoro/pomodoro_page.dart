@@ -38,7 +38,7 @@ class PomodoroPage extends StatelessWidget {
               onPressed: f.enter,
             ),
           IconButton(
-            tooltip: 'Tempos do pomodoro',
+            tooltip: 'Tempos padrão e ajustes do pomodoro',
             icon: const Icon(Icons.tune),
             onPressed: () => showPomodoroSettings(
               context,
@@ -65,6 +65,8 @@ class PomodoroPage extends StatelessWidget {
                 _Controls(controller: controller),
                 const SizedBox(height: 24),
                 _TaskCard(controller: controller),
+                const SizedBox(height: Space.sm),
+                _TimesCard(controller: controller),
               ],
             ),
           ),
@@ -220,12 +222,12 @@ class _Controls extends StatelessWidget {
         OutlinedButton.icon(
           onPressed: () => c.startBreak(PomodoroPhase.pausaCurta),
           icon: const Icon(Icons.local_cafe_outlined),
-          label: Text('Pausa curta (${c.settings.shortBreakMinutes} min)'),
+          label: Text('Pausa curta (${c.timing.shortBreakMinutes} min)'),
         ),
         OutlinedButton.icon(
           onPressed: () => c.startBreak(PomodoroPhase.pausaLonga),
           icon: const Icon(Icons.self_improvement),
-          label: Text('Pausa longa (${c.settings.longBreakMinutes} min)'),
+          label: Text('Pausa longa (${c.timing.longBreakMinutes} min)'),
         ),
       ] else ...[
         if (c.isPaused)
@@ -259,6 +261,166 @@ class _Controls extends StatelessWidget {
       spacing: 12,
       runSpacing: 8,
       children: buttons,
+    );
+  }
+}
+
+/// Tempos em uso (padrão ou só desta vez), com atalho para mudar e para
+/// voltar ao padrão.
+class _TimesCard extends StatelessWidget {
+  const _TimesCard({required this.controller});
+
+  final PomodoroController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final t = c.timing;
+    final custom = c.hasCustomTimes;
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.timer_outlined, color: scheme.onSurfaceVariant),
+                const SizedBox(width: Space.md),
+                Expanded(
+                  child: Text(
+                    custom ? 'Tempos só desta vez' : 'Tempos padrão',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: Space.xs),
+            Text(
+              'Foco ${t.focusMinutes} min · Pausa ${t.shortBreakMinutes} min'
+              ' · Pausa longa ${t.longBreakMinutes} min',
+              style: TextStyle(color: scheme.onSurfaceVariant),
+            ),
+            if (custom)
+              Text(
+                'Padrão: ${c.settings.focusMinutes} / '
+                '${c.settings.shortBreakMinutes} / '
+                '${c.settings.longBreakMinutes} min',
+                style: TextStyle(color: scheme.onSurfaceVariant),
+              ),
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                children: [
+                  if (custom)
+                    TextButton.icon(
+                      onPressed: c.useDefaultTimes,
+                      icon: const Icon(Icons.restart_alt),
+                      label: const Text('Voltar ao padrão'),
+                    ),
+                  TextButton.icon(
+                    onPressed: () => _edit(context),
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('Mudar tempos'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _edit(BuildContext context) async {
+    final result = await showDialog<PomodoroSettings>(
+      context: context,
+      builder: (context) => _TimesDialog(
+        initial: controller.timing,
+        running: controller.phase != PomodoroPhase.parado,
+      ),
+    );
+    if (result != null) controller.setCustomTimes(result);
+  }
+}
+
+/// Muda os tempos só desta vez (o padrão fica guardado no ⚙).
+class _TimesDialog extends StatefulWidget {
+  const _TimesDialog({required this.initial, required this.running});
+
+  final PomodoroSettings initial;
+  final bool running;
+
+  @override
+  State<_TimesDialog> createState() => _TimesDialogState();
+}
+
+class _TimesDialogState extends State<_TimesDialog> {
+  late PomodoroSettings _s = widget.initial;
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Tempos só desta vez'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _Stepper(
+              label: 'Foco',
+              unit: 'min',
+              value: _s.focusMinutes,
+              min: 5,
+              max: 90,
+              step: 5,
+              onChanged: (v) =>
+                  setState(() => _s = _s.copyWith(focusMinutes: v)),
+            ),
+            _Stepper(
+              label: 'Pausa curta',
+              unit: 'min',
+              value: _s.shortBreakMinutes,
+              min: 1,
+              max: 30,
+              onChanged: (v) =>
+                  setState(() => _s = _s.copyWith(shortBreakMinutes: v)),
+            ),
+            _Stepper(
+              label: 'Pausa longa',
+              unit: 'min',
+              value: _s.longBreakMinutes,
+              min: 5,
+              max: 60,
+              step: 5,
+              onChanged: (v) =>
+                  setState(() => _s = _s.copyWith(longBreakMinutes: v)),
+            ),
+            const SizedBox(height: Space.sm),
+            Text(
+              widget.running
+                  ? 'Vale a partir do próximo foco ou pausa. O tempo padrão '
+                        'continua guardado; volte a ele quando quiser.'
+                  : 'O tempo padrão continua guardado; volte a ele quando '
+                        'quiser.',
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _s),
+          child: const Text('Usar'),
+        ),
+      ],
     );
   }
 }
@@ -504,7 +666,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Tempos do pomodoro'),
+      title: const Text('Tempos padrão do pomodoro'),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,

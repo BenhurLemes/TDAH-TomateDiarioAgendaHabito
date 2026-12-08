@@ -99,6 +99,24 @@ void main() {
     expect(pomodoro.phase, PomodoroPhase.pausaCurta);
     expect(find.text('05:00'), findsWidgets);
 
+    // Tempos só desta vez: foco de 30 min, depois volta ao padrão.
+    pomodoro.stop();
+    await settle(tester);
+    await tester.ensureVisible(find.text('Mudar tempos'));
+    await settle(tester);
+    await tester.tap(find.text('Mudar tempos'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Mais Foco'));
+    await tester.tap(find.text('Usar'));
+    await settle(tester);
+    expect(pomodoro.timing.focusMinutes, 30);
+    expect(pomodoro.settings.focusMinutes, 25);
+    expect(find.text('Tempos só desta vez'), findsOneWidget);
+    await tester.tap(find.text('Voltar ao padrão'));
+    await settle(tester);
+    expect(pomodoro.hasCustomTimes, isFalse);
+    expect(find.text('Tempos padrão'), findsOneWidget);
+
     pomodoro.stop();
     await tester.runAsync(pomodoro.flush);
     await tester.pumpWidget(const SizedBox());

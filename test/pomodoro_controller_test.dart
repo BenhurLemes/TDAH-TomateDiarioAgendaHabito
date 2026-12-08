@@ -281,4 +281,35 @@ void main() {
     expect(c.phase, PomodoroPhase.pausaCurta);
     expect(c.ringing, isNull);
   });
+
+  test('tempos só desta vez: usa outros e volta ao padrão', () async {
+    final c = make();
+    await c.load();
+    c.setCustomTimes(
+      c.settings.copyWith(focusMinutes: 50, shortBreakMinutes: 10),
+    );
+    expect(c.hasCustomTimes, isTrue);
+    expect(c.settings.focusMinutes, 25);
+    c.startFocus();
+    expect(c.remaining, const Duration(minutes: 50));
+    now = now.add(const Duration(minutes: 50));
+    c.tick();
+    expect(c.phase, PomodoroPhase.pausaCurta);
+    expect(c.remaining, const Duration(minutes: 10));
+    await c.flush();
+
+    // Sobrevive a fechar e abrir o app.
+    final again = make();
+    await again.load();
+    expect(again.timing.focusMinutes, 50);
+
+    again.useDefaultTimes();
+    expect(again.hasCustomTimes, isFalse);
+    again.startFocus();
+    expect(again.remaining, const Duration(minutes: 25));
+
+    // Escolher o mesmo do padrão não conta como diferente.
+    again.setCustomTimes(again.settings);
+    expect(again.hasCustomTimes, isFalse);
+  });
 }
