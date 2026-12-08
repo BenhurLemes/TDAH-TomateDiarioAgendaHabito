@@ -77,8 +77,13 @@ class TaskTile extends StatelessWidget {
                   hasTime: task.dueHasTime,
                 ),
               ),
-      if (task.recurrence != null)
-        _Chip(icon: Icons.repeat, text: task.recurrence!.describe()),
+      if (task.recurrence case final rule?)
+        rule.paused
+            ? _Chip(
+                icon: Icons.pause_circle_outline,
+                text: 'Rotina pausada · ${rule.describe()}',
+              )
+            : _Chip(icon: Icons.repeat, text: rule.describe()),
       if (task.estimatedPomodoros > 0)
         _Chip(
           icon: Icons.timer_outlined,

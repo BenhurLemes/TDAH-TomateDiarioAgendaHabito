@@ -26,10 +26,11 @@ String dueLabel(Task task, DateTime now) {
   return '$dayText ${DateFormat.Hm('pt_BR').format(due)}';
 }
 
-/// Atrasada = pendente e o prazo já passou.
+/// Atrasada = pendente e o prazo já passou (rotina pausada não conta).
 bool isOverdue(Task task, DateTime now) {
   final due = task.dueAt;
   if (due == null || task.completedAt != null) return false;
+  if (task.recurrence?.paused ?? false) return false;
   if (task.dueHasTime) return due.isBefore(now);
   return due.isBefore(DateTime(now.year, now.month, now.day));
 }

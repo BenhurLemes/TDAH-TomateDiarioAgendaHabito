@@ -51,7 +51,12 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
   DateTime? _date;
   TimeOfDay? _time;
   late int _pomodoros;
+
+  /// Regra da rotina, sempre sem a pausa (a pausa fica em [_paused]).
   Recurrence? _recurrence;
+
+  /// Rotina desativada por enquanto.
+  bool _paused = false;
 
   /// Lembrete próprio (minutos antes). `null` = padrão dos ajustes.
   int? _reminder;
@@ -91,7 +96,8 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
       _time = TimeOfDay.fromDateTime(t.dueAt!);
     }
     _pomodoros = t?.estimatedPomodoros ?? 0;
-    _recurrence = t?.recurrence;
+    _recurrence = t?.recurrence?.copyWith(paused: false);
+    _paused = t?.recurrence?.paused ?? false;
     _reminder = t?.reminderMinutes;
     if (t != null) {
       _subtasks = widget.repo.watchSubtasks(t.id);
@@ -145,6 +151,7 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
     final title = _title.text.trim();
     if (title.isEmpty) return;
     final t = widget.task;
+    final recurrence = _recurrence?.copyWith(paused: _paused);
     final int id;
     if (t == null) {
       id = await widget.repo.add(
@@ -155,7 +162,7 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
         dueHasTime: _time != null,
         reminderMinutes: _reminder,
         estimatedPomodoros: _pomodoros,
-        recurrence: _recurrence,
+        recurrence: recurrence,
       );
     } else {
       id = t.id;
@@ -168,9 +175,14 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
           dueHasTime: _time != null,
           reminderMinutes: Value(_reminder),
           estimatedPomodoros: _pomodoros,
-          recurrence: Value(_recurrence),
+          recurrence: Value(recurrence),
         ),
       );
+      // Rotina que voltou a ficar ativa com data passada pula para a
+      // próxima data a partir de hoje.
+      if (recurrence != null && !_paused) {
+        await widget.repo.rollOverdueRoutines();
+      }
     }
     if (t == null) {
       // O que ficou digitado no campo também entra.
@@ -530,10 +542,27 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
                   onChanged: (r) => setState(() {
                     _recurrence = r;
                     if (r != null) _date ??= DateTime.now();
+                    if (r == null) _paused = false;
                   }),
                 ),
               ],
             ),
+            if (_recurrence != null)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                secondary: Icon(
+                  _paused ? Icons.pause_circle_outline : Icons.repeat,
+                ),
+                title: const Text('Rotina ativa'),
+                subtitle: Text(
+                  _paused
+                      ? 'Pausada: não aparece em Hoje, Próximas, na agenda '
+                            'nem nos avisos. Fica guardada em Todas.'
+                      : 'Desligue para pausar a rotina sem apagar a task.',
+                ),
+                value: !_paused,
+                onChanged: (on) => setState(() => _paused = !on),
+              ),
             const SizedBox(height: 12),
             _reminderField(context),
             const SizedBox(height: 12),

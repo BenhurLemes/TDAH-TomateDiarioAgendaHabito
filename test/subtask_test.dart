@@ -44,11 +44,19 @@ void main() {
     expect(todas.single.subtasksDone, 1);
     expect(todas.single.subtasksTotal, 2);
 
-    // "Hoje": a subtask com data de hoje aparece solta, com o nome da mãe.
+    // "Hoje": a mãe sem data é geral e aparece; a subtask de hoje fica
+    // dentro dela (não repete solta).
     final hoje = await repo.watchItems(TaskFilter.hoje).first;
-    expect(hoje.single.task.title, 'ligar transportadora');
-    expect(hoje.single.parentTitle, 'mudança');
-    expect(hoje.single.task.estimatedPomodoros, 2);
+    expect(hoje.single.task.title, 'mudança');
+
+    // Com a mãe para outro dia, a subtask de hoje aparece solta, com o
+    // nome da mãe.
+    final m = (await repo.getById(mae))!;
+    await repo.save(m.copyWith(dueAt: Value(DateTime(2026, 12, 9))));
+    final hoje2 = await repo.watchItems(TaskFilter.hoje).first;
+    expect(hoje2.single.task.title, 'ligar transportadora');
+    expect(hoje2.single.parentTitle, 'mudança');
+    expect(hoje2.single.task.estimatedPomodoros, 2);
 
     // "Feitas": a feita aparece solta, porque a mãe ainda está pendente.
     expect(await titles(TaskFilter.concluidas), ['caixas']);

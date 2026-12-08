@@ -33,7 +33,10 @@ String taskReminderLabel(int? minutes, {bool hasTime = true}) =>
 
 /// Filtros das abas da task list.
 enum TaskFilter {
-  /// Pendentes com data até o fim de hoje (inclui atrasadas).
+  /// Pendentes de hoje e as sem data (são "gerais", valem para qualquer
+  /// dia). As de dias anteriores não entram: rotina atrasada pula sozinha
+  /// para a próxima data ([TaskRepository.rollOverdueRoutines]) e task
+  /// avulsa atrasada fica só em "Todas", marcada como atrasada.
   hoje('Hoje'),
 
   /// Pendentes com data depois de hoje.
@@ -113,28 +116,57 @@ class TaskRepository {
   final _deletedWith = <int, List<Task>>{};
 
   Stream<List<Task>> watch(TaskFilter filter) {
-    final endOfToday = _endOfDay(_clock());
     final q = _db.select(_db.tasks);
-    switch (filter) {
-      case TaskFilter.hoje:
-        q.where(
-          (t) =>
-              t.completedAt.isNull() & t.dueAt.isSmallerThanValue(endOfToday),
-        );
-      case TaskFilter.proximas:
-        q.where(
-          (t) =>
-              t.completedAt.isNull() & t.dueAt.isBiggerOrEqualValue(endOfToday),
-        );
-      case TaskFilter.pendentes:
-        q.where((t) => t.completedAt.isNull());
-      case TaskFilter.concluidas:
-        q.where((t) => t.completedAt.isNotNull());
-        q.orderBy([(t) => OrderingTerm.desc(t.completedAt)]);
-        return q.watch();
+    if (filter == TaskFilter.concluidas) {
+      q.where((t) => t.completedAt.isNotNull());
+      q.orderBy([(t) => OrderingTerm.desc(t.completedAt)]);
+      return q.watch();
     }
+    q.where((t) => t.completedAt.isNull());
+    // O filtro é feito aqui (e não no SQL) para valer o dia de agora a cada
+    // mudança, e para saber quem está pausado ou dentro de outra task.
+    return q.watch().map((pending) {
+      final now = _clock();
+      return sortPending(filterPending(pending, filter, now), now);
+    });
+  }
 
-    return q.watch().map((tasks) => sortPending(tasks, _clock()));
+  /// Escolhe, entre as tasks pendentes, as de uma aba.
+  ///
+  /// - Rotina pausada (e as subtasks dela) só aparece em "Todas".
+  /// - Sem data entra em "Hoje", menos a subtask sem data de uma mãe
+  ///   pendente (ela já aparece dentro da mãe).
+  static List<Task> filterPending(
+    List<Task> pending,
+    TaskFilter filter,
+    DateTime now,
+  ) {
+    if (filter == TaskFilter.pendentes || filter == TaskFilter.concluidas) {
+      return pending;
+    }
+    final today = DateTime(now.year, now.month, now.day);
+    final endOfToday = _endOfDay(now);
+    final byId = {for (final t in pending) t.id: t};
+    final paused = <int, bool>{};
+    bool isPaused(Task t) => paused[t.id] ??= () {
+      if (t.recurrence?.paused ?? false) return true;
+      paused[t.id] = false; // evita laço se a família tiver ciclo
+      final parent = byId[t.parentId];
+      return parent != null && isPaused(parent);
+    }();
+
+    return [
+      for (final t in pending)
+        if (!isPaused(t))
+          if (switch (filter) {
+            TaskFilter.hoje =>
+              t.dueAt == null
+                  ? !byId.containsKey(t.parentId)
+                  : !t.dueAt!.isBefore(today) && t.dueAt!.isBefore(endOfToday),
+            _ => t.dueAt != null && !t.dueAt!.isBefore(endOfToday),
+          })
+            t,
+    ];
   }
 
   /// Grupo em que a ordem à mão vale: o dia da task, com as atrasadas
@@ -201,18 +233,20 @@ class TaskRepository {
   ///
   /// Nas abas "Todas" e "Feitas" a subtask aparece dentro da mãe, não solta
   /// na lista (só sai sozinha se estiver num estado diferente do da mãe).
-  /// Em "Hoje" e "Próximas" ela aparece quando a data dela combina, com o
-  /// nome da mãe embaixo.
+  /// Em "Hoje" e "Próximas" ela aparece sozinha quando a data dela combina
+  /// e a mãe não está na mesma aba, com o nome da mãe embaixo.
   Stream<List<TaskItem>> watchItems(TaskFilter filter) =>
       watch(filter).asyncMap((tasks) async {
         final family = _Family(await _db.select(_db.tasks).get());
+        final shown = {for (final t in tasks) t.id};
         bool insideParent(Task t) {
           final p = t.parentId;
           if (p == null || !family.titles.containsKey(p)) return false;
           return switch (filter) {
             TaskFilter.pendentes => family.pending.contains(p),
             TaskFilter.concluidas => !family.pending.contains(p),
-            _ => false,
+            // A mãe está na mesma aba: a subtask aparece dentro dela.
+            _ => shown.contains(p),
           };
         }
 
@@ -248,18 +282,9 @@ class TaskRepository {
             ..orderBy(_subtaskOrder))
           .get();
 
-  /// Quantas tasks pendentes existem para hoje (inclui atrasadas).
-  Stream<int> watchTodayCount() {
-    final endOfToday = _endOfDay(_clock());
-    final count = _db.tasks.id.count();
-    final q = _db.selectOnly(_db.tasks)
-      ..addColumns([count])
-      ..where(
-        _db.tasks.completedAt.isNull() &
-            _db.tasks.dueAt.isSmallerThanValue(endOfToday),
-      );
-    return q.map((row) => row.read(count) ?? 0).watchSingle();
-  }
+  /// Quantas tasks aparecem na aba "Hoje".
+  Stream<int> watchTodayCount() =>
+      watchItems(TaskFilter.hoje).map((items) => items.length);
 
   Future<Task?> getById(int id) =>
       (_db.select(_db.tasks)..where((t) => t.id.equals(id))).getSingleOrNull();
@@ -524,7 +549,9 @@ class TaskRepository {
 
   /// Tasks com data em `[from, to)`, mais as tasks de rotina pendentes que
   /// começam antes de `to` (as próximas ocorrências delas aparecem na agenda).
-  Future<List<Task>> between(DateTime from, DateTime to) {
+  /// Rotina pausada (e as subtasks pendentes dela) fica de fora: não
+  /// aparece na agenda nem avisa.
+  Future<List<Task>> between(DateTime from, DateTime to) async {
     final q = _db.select(_db.tasks)
       ..where(
         (t) =>
@@ -535,7 +562,128 @@ class TaskRepository {
                 t.dueAt.isSmallerThanValue(to)),
       )
       ..orderBy([(t) => OrderingTerm.asc(t.dueAt)]);
-    return q.get();
+    final found = await q.get();
+    final pausedIds = await _pausedIds();
+    return [
+      for (final t in found)
+        if (t.completedAt != null || !pausedIds.contains(t.id)) t,
+    ];
+  }
+
+  /// Tasks pendentes com a rotina pausada, mais as subtasks delas.
+  Future<Set<int>> _pausedIds() async {
+    final pending = await (_db.select(
+      _db.tasks,
+    )..where((t) => t.completedAt.isNull())).get();
+    final byId = {for (final t in pending) t.id: t};
+    final paused = <int>{};
+    for (final t in pending) {
+      final seen = <int>{};
+      for (Task? c = t; c != null && seen.add(c.id); c = byId[c.parentId]) {
+        if (c.recurrence?.paused ?? false) {
+          paused.add(t.id);
+          break;
+        }
+      }
+    }
+    return paused;
+  }
+
+  /// "Reseta" as tasks de rotina atrasadas: a que ficou para trás num dia
+  /// que já passou pula para a próxima data da regra a partir de hoje (o
+  /// dia perdido não vira pendência). As subtasks andam junto e as que
+  /// estavam marcadas voltam a ficar pendentes, como numa ocorrência nova.
+  ///
+  /// Rotina pausada não anda (ao voltar a ativar, ela pula). Rotina que
+  /// já acabou ("até" no passado) fica como está, atrasada.
+  /// Devolve quantas tasks andaram.
+  Future<int> rollOverdueRoutines() => _db.transaction(() async {
+    final now = _clock();
+    final today = DateTime(now.year, now.month, now.day);
+    final overdue =
+        await (_db.select(_db.tasks)..where(
+              (t) =>
+                  t.completedAt.isNull() &
+                  t.recurrence.isNotNull() &
+                  t.dueAt.isSmallerThanValue(today),
+            ))
+            .get();
+    if (overdue.isEmpty) return 0;
+    // Mães antes das filhas: a mãe que anda leva as subtasks junto.
+    final all = {for (final t in await _db.select(_db.tasks).get()) t.id: t};
+    int depth(Task t) {
+      var d = 0;
+      final seen = <int>{t.id};
+      for (
+        var p = all[t.parentId];
+        p != null && seen.add(p.id);
+        p = all[p.parentId]
+      ) {
+        d++;
+      }
+      return d;
+    }
+
+    overdue.sort((a, b) => depth(a).compareTo(depth(b)));
+    final pausedIds = await _pausedIds();
+    var rolled = 0;
+    for (final stale in overdue) {
+      // Relê: pode ter andado junto com a mãe.
+      final t = await getById(stale.id);
+      final rule = t?.recurrence;
+      final due = t?.dueAt;
+      if (t == null || rule == null || due == null) continue;
+      if (t.completedAt != null || !due.isBefore(today)) continue;
+      if (pausedIds.contains(t.id)) continue;
+      final next = rule.firstFrom(due, today);
+      if (next == null) continue;
+      await (_db.update(_db.tasks)..where((r) => r.id.equals(t.id))).write(
+        TasksCompanion(dueAt: Value(next), updatedAt: Value(now)),
+      );
+      await _resetSubtasks(t.id, _daysBetween(due, next), now, {t.id});
+      rolled++;
+    }
+    return rolled;
+  });
+
+  /// Subtasks de uma rotina que pulou de data: as datas andam [shiftDays]
+  /// e as marcadas voltam a pendentes (menos a subtask de rotina própria
+  /// que já gerou a próxima, para não duplicar).
+  Future<void> _resetSubtasks(
+    int parentId,
+    int shiftDays,
+    DateTime now,
+    Set<int> seen,
+  ) async {
+    for (final child in await subtasksOf(parentId)) {
+      if (!seen.add(child.id)) continue;
+      final due = child.dueAt;
+      var reopen = child.completedAt != null;
+      if (reopen) {
+        final spawned = await (_db.select(
+          _db.tasks,
+        )..where((t) => t.repeatedFromId.equals(child.id))).get();
+        reopen = spawned.isEmpty;
+      }
+      await (_db.update(_db.tasks)..where((t) => t.id.equals(child.id))).write(
+        TasksCompanion(
+          dueAt: due == null
+              ? const Value.absent()
+              : Value(
+                  DateTime(
+                    due.year,
+                    due.month,
+                    due.day + shiftDays,
+                    due.hour,
+                    due.minute,
+                  ),
+                ),
+          completedAt: reopen ? const Value(null) : const Value.absent(),
+          updatedAt: Value(now),
+        ),
+      );
+      await _resetSubtasks(child.id, shiftDays, now, seen);
+    }
   }
 
   /// Apaga a task e todas as subtasks dela. Devolve quantas subtasks
