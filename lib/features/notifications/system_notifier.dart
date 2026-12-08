@@ -25,6 +25,19 @@ enum NotifierStatus {
   indisponivel,
 }
 
+/// O sistema recusou agendar alguns avisos (os outros foram agendados).
+class ScheduleFailure implements Exception {
+  const ScheduleFailure(this.count, this.cause);
+
+  final int count;
+  final Object cause;
+
+  @override
+  String toString() => count == 1
+      ? 'O sistema recusou 1 aviso: $cause'
+      : 'O sistema recusou $count avisos: $cause';
+}
+
 /// Quem entrega os avisos ao sistema. Separado para os testes usarem um
 /// falso.
 abstract class Notifier {
@@ -181,11 +194,26 @@ class SystemNotifier implements Notifier {
       // é refeita no mesmo segundo e não pode levar junto o aviso do fim.
       if (old.at.isAfter(soon)) await _cancel(id);
     }
+    // Um aviso que o sistema recusar não pode impedir os outros. Os que
+    // falharam ficam de fora de [_applied] para tentar de novo na próxima.
+    final failed = <PlannedReminder>[];
+    Object? firstError;
     for (final r in next.values) {
       if (applied[r.id] == r) continue;
-      await _schedule(r);
+      try {
+        await _schedule(r);
+      } on Object catch (e) {
+        failed.add(r);
+        firstError ??= e;
+      }
+    }
+    for (final r in failed) {
+      next.remove(r.id);
     }
     _applied = next;
+    if (firstError != null) {
+      throw ScheduleFailure(failed.length, firstError);
+    }
   }
 
   Future<void> _cancel(int id) async {
