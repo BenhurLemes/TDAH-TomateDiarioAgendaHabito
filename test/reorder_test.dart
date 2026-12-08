@@ -44,27 +44,31 @@ void main() {
     );
     final b = await tasks.add(title: 'remédio', dueAt: today);
     final c = await tasks.add(title: 'atrasada', dueAt: DateTime(2026, 12, 5));
-    expect(await titles(TaskFilter.hoje), [
+    expect(await titles(TaskFilter.pendentes), [
       'atrasada',
       'remédio',
       'reunião 8h',
     ]);
 
-    // Atrasada conta como hoje: dá para pôr depois das de hoje.
+    // Atrasada conta como hoje na ordem (em "Todas"): dá para pôr depois
+    // das de hoje.
     await tasks.reorder([b, a, c]);
-    expect(await titles(TaskFilter.hoje), [
+    expect(await titles(TaskFilter.pendentes), [
       'remédio',
       'reunião 8h',
       'atrasada',
     ]);
 
     await tasks.add(title: 'nova', dueAt: today);
-    expect(await titles(TaskFilter.hoje), [
+    expect(await titles(TaskFilter.pendentes), [
       'remédio',
       'reunião 8h',
       'atrasada',
       'nova',
     ]);
+
+    // Em "Hoje" a atrasada não aparece (fica só em "Todas").
+    expect(await titles(TaskFilter.hoje), ['remédio', 'reunião 8h', 'nova']);
 
     // Em "Todas" a ordem é a mesma dentro do dia; outros dias à parte.
     await tasks.add(title: 'amanhã', dueAt: DateTime(2026, 12, 8));

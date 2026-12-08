@@ -40,6 +40,14 @@ Future<void> main() async {
   );
   await sync.start();
   final tasks = TaskRepository(db);
+  // Rotina atrasada de um dia que já passou pula para a próxima data. Roda
+  // ao abrir, ao voltar para o app e de tempos em tempos (virada do dia).
+  await tasks.rollOverdueRoutines();
+  Timer.periodic(
+    const Duration(minutes: 10),
+    (_) => unawaited(tasks.rollOverdueRoutines()),
+  );
+  AppLifecycleListener(onResume: () => unawaited(tasks.rollOverdueRoutines()));
   final pomodoro = PomodoroController(PomodoroRepository(db, tasks));
   await pomodoro.load();
   final agenda = AgendaRepository(

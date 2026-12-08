@@ -21,6 +21,8 @@ enum RepeatFrequency {
 /// - [weekdays]: só para [RepeatFrequency.semanal]; dias da semana no padrão
 ///   do Dart (1 = segunda … 7 = domingo). Vazio = o dia da semana da âncora.
 /// - [until]: último dia (inclusive) em que pode haver ocorrência.
+/// - [paused]: rotina desativada por enquanto (só nas tasks): a task some
+///   de "Hoje", "Próximas", da agenda e dos avisos, mas continua salva.
 ///
 /// Mensal/anual: se o dia não existe no mês (ex.: 31 em abril, 29/2), a
 /// ocorrência cai no último dia do mês, para a rotina nunca "sumir".
@@ -30,6 +32,7 @@ class Recurrence {
     this.interval = 1,
     Set<int> weekdays = const {},
     DateTime? until,
+    this.paused = false,
   }) : assert(interval >= 1),
        weekdays = Set.unmodifiable(weekdays),
        until = until == null ? null : _day(until);
@@ -38,17 +41,20 @@ class Recurrence {
   final int interval;
   final Set<int> weekdays;
   final DateTime? until;
+  final bool paused;
 
   Recurrence copyWith({
     RepeatFrequency? frequency,
     int? interval,
     Set<int>? weekdays,
     DateTime? Function()? until,
+    bool? paused,
   }) => Recurrence(
     frequency: frequency ?? this.frequency,
     interval: interval ?? this.interval,
     weekdays: weekdays ?? this.weekdays,
     until: until == null ? this.until : until(),
+    paused: paused ?? this.paused,
   );
 
   /// Dias da semana efetivos para uma âncora.
@@ -165,6 +171,19 @@ class Recurrence {
     return null;
   }
 
+  /// Primeira ocorrência no dia de [from] ou depois (usada para "pular"
+  /// uma rotina atrasada para hoje ou para a próxima data). Nulo se a
+  /// regra acabou.
+  DateTime? firstFrom(DateTime anchor, DateTime from) {
+    final start = DateTime(from.year, from.month, from.day);
+    final years = frequency == RepeatFrequency.anual ? interval + 1 : 2;
+    final to = DateTime(start.year + years, start.month, start.day + 1);
+    for (final d in occurrences(anchor, from: start, to: to)) {
+      return d;
+    }
+    return null;
+  }
+
   /// Texto curto para a interface: "Toda semana (seg, qua)", "A cada 2 meses".
   String describe() {
     final base = interval == 1
@@ -187,7 +206,8 @@ class Recurrence {
     return parts.join(' ');
   }
 
-  /// Formato salvo no banco: `f=semanal;i=1;d=1,3,5;u=2027-01-31`.
+  /// Formato salvo no banco: `f=semanal;i=1;d=1,3,5;u=2027-01-31` (com
+  /// `;p=1` no fim se estiver pausada; versões antigas ignoram).
   String encode() {
     final parts = ['f=${frequency.name}', 'i=$interval'];
     if (weekdays.isNotEmpty) {
@@ -201,6 +221,7 @@ class Recurrence {
         '${u.day.toString().padLeft(2, '0')}',
       );
     }
+    if (paused) parts.add('p=1');
     return parts.join(';');
   }
 
@@ -226,6 +247,7 @@ class Recurrence {
       interval: int.tryParse(map['i'] ?? '') ?? 1,
       weekdays: days,
       until: u == null ? null : DateTime.parse(u),
+      paused: map['p'] == '1',
     );
   }
 

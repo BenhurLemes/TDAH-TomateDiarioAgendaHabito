@@ -28,7 +28,8 @@ void main() {
     await repo.add(title: 'amanhã', dueAt: DateTime(2026, 12, 1));
     await repo.add(title: 'sem data');
 
-    expect(await titles(TaskFilter.hoje), ['atrasada', 'hoje']);
+    // Sem data é geral (entra em Hoje); atrasada fica só em Todas.
+    expect(await titles(TaskFilter.hoje), ['hoje', 'sem data']);
     expect(await titles(TaskFilter.proximas), ['amanhã']);
     expect(await titles(TaskFilter.pendentes), [
       'atrasada',
