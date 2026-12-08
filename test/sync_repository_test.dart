@@ -93,6 +93,17 @@ void main() {
     expect((await a.tasks.getById(id))!.title, 'comprar pão e leite');
   });
 
+  test('lembrete da task passa para o outro aparelho', () async {
+    await a.tasks.add(
+      title: 'consulta',
+      dueAt: DateTime(2026, 12, 2, 15),
+      dueHasTime: true,
+      reminderMinutes: 60,
+    );
+    await roundTrip();
+    expect((await b.allTasks()).single.reminderMinutes, 60);
+  });
+
   test('edição nos dois aparelhos: vale a mais recente', () async {
     final id = await a.tasks.add(title: 'original');
     await roundTrip();

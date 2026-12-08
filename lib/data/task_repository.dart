@@ -2,6 +2,35 @@ import 'package:drift/drift.dart';
 
 import 'database.dart';
 
+/// Escolhas do lembrete de uma task (minutos antes). `null` = o padrão de
+/// Ajustes > Avisos; [noTaskReminder] = não avisar.
+const taskReminderOptions = <int?>[
+  null,
+  noTaskReminder,
+  0,
+  5,
+  15,
+  30,
+  60,
+  120,
+  1440,
+  2880,
+];
+
+/// Texto de uma escolha de lembrete. [hasTime] = a task tem horário (sem
+/// horário o aviso sai na hora de "itens do dia todo").
+String taskReminderLabel(int? minutes, {bool hasTime = true}) =>
+    switch (minutes) {
+      null => 'Padrão (Ajustes > Avisos)',
+      noTaskReminder => 'Sem lembrete',
+      0 => hasTime ? 'Na hora' : 'No dia',
+      1440 => '1 dia antes',
+      2880 => '2 dias antes',
+      final m when !hasTime && m < 1440 => 'No dia',
+      final m when m >= 60 => '${m ~/ 60} h antes',
+      final m => '$m min antes',
+    };
+
 /// Filtros das abas da task list.
 enum TaskFilter {
   /// Pendentes com data até o fim de hoje (inclui atrasadas).
@@ -206,6 +235,7 @@ class TaskRepository {
     TaskPriority priority = TaskPriority.normal,
     DateTime? dueAt,
     bool dueHasTime = false,
+    int? reminderMinutes,
     int estimatedPomodoros = 0,
     Recurrence? recurrence,
     int? parentId,
@@ -220,6 +250,8 @@ class TaskRepository {
             priority: Value(priority),
             dueAt: Value(_normalizeDue(dueAt, dueHasTime)),
             dueHasTime: Value(dueAt != null && dueHasTime),
+            // Lembrete só faz sentido com data.
+            reminderMinutes: Value(dueAt == null ? null : reminderMinutes),
             estimatedPomodoros: Value(estimatedPomodoros),
             // Rotina só faz sentido com data.
             recurrence: Value(dueAt == null ? null : recurrence),
@@ -236,6 +268,7 @@ class TaskRepository {
       notes: Value(_blankToNull(task.notes)),
       dueAt: Value(_normalizeDue(task.dueAt, task.dueHasTime)),
       dueHasTime: task.dueAt != null && task.dueHasTime,
+      reminderMinutes: Value(task.dueAt == null ? null : task.reminderMinutes),
       recurrence: Value(task.dueAt == null ? null : task.recurrence),
       updatedAt: _clock(),
     );
@@ -294,6 +327,7 @@ class TaskRepository {
                 priority: Value(task.priority),
                 dueAt: Value(next),
                 dueHasTime: Value(task.dueHasTime),
+                reminderMinutes: Value(task.reminderMinutes),
                 estimatedPomodoros: Value(task.estimatedPomodoros),
                 recurrence: Value(rule),
                 repeatedFromId: Value(id),
@@ -407,6 +441,7 @@ class TaskRepository {
                       ),
               ),
               dueHasTime: Value(child.dueHasTime),
+              reminderMinutes: Value(child.reminderMinutes),
               estimatedPomodoros: Value(child.estimatedPomodoros),
               recurrence: Value(child.recurrence),
               parentId: Value(toId),

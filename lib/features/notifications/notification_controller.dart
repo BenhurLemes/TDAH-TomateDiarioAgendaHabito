@@ -63,6 +63,10 @@ class NotificationController extends ChangeNotifier {
   bool _disposed = false;
 
   bool _autostartEnabled = false;
+  String? _scheduleError;
+
+  /// Por que o último agendamento falhou (`null` = deu certo).
+  String? get scheduleError => _scheduleError;
 
   ReminderSettings get settings => _settings;
 
@@ -242,10 +246,18 @@ class NotificationController extends ChangeNotifier {
     final all = [..._pomodoro, ..._agenda];
     if (listEquals(all, _lastSent)) return;
     _lastSent = all;
+    String? error;
     try {
       await notifier.sync(all);
     } on Object catch (e) {
       debugPrint('Avisos: falha ao agendar: $e');
+      error = '$e';
+      // Tenta tudo de novo na próxima vez.
+      _lastSent = null;
+    }
+    if (error != _scheduleError) {
+      _scheduleError = error;
+      _notify();
     }
   }
 

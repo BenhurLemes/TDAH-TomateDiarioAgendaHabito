@@ -109,6 +109,60 @@ void main() {
     );
   });
 
+  test('lembrete próprio da task vale no lugar do padrão', () async {
+    await tasks.add(
+      title: 'Consulta',
+      dueAt: DateTime(2026, 12, 1, 15),
+      dueHasTime: true,
+      reminderMinutes: 30,
+    );
+    await tasks.add(
+      title: 'Prova',
+      dueAt: DateTime(2026, 12, 4, 10),
+      dueHasTime: true,
+      reminderMinutes: 1440,
+    );
+    await tasks.add(
+      title: 'Boleto',
+      dueAt: DateTime(2026, 12, 3),
+      reminderMinutes: 1440,
+    );
+    await tasks.add(
+      title: 'Quieta',
+      dueAt: DateTime(2026, 12, 1, 16),
+      dueHasTime: true,
+      reminderMinutes: noTaskReminder,
+    );
+
+    // Sem aviso de "dia todo" nos ajustes: o lembrete próprio ainda vale
+    // (às 8h), como nos cartões.
+    final list = await repo.planAgenda(
+      const ReminderSettings().copyWith(allDayHour: () => null),
+    );
+    expect(list.map((r) => (r.title, r.at, r.body)), [
+      ('Consulta', DateTime(2026, 12, 1, 14, 30), 'Task às 15:00 (em 30 min)'),
+      ('Boleto', DateTime(2026, 12, 2, 8), 'Task para amanhã'),
+      ('Prova', DateTime(2026, 12, 3, 10), 'Task amanhã às 10:00'),
+    ]);
+  });
+
+  test('rotina leva o lembrete para a próxima', () async {
+    final id = await tasks.add(
+      title: 'Remédio',
+      dueAt: DateTime(2026, 12, 1, 20),
+      dueHasTime: true,
+      reminderMinutes: 5,
+      recurrence: Recurrence(frequency: RepeatFrequency.diaria),
+    );
+    await tasks.setDone(id, true);
+    final next = (await db.select(db.tasks).get()).firstWhere(
+      (t) => t.completedAt == null,
+    );
+    expect(next.reminderMinutes, 5);
+    final list = await repo.planAgenda(const ReminderSettings());
+    expect(list.first.at, DateTime(2026, 12, 2, 19, 55));
+  });
+
   test('ajustes são salvos e lidos', () async {
     expect(await repo.loadSettings(), const ReminderSettings());
     const s = ReminderSettings(

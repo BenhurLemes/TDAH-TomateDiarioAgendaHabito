@@ -30,8 +30,16 @@ class FakeNotifier implements Notifier {
     return NotifierStatus.ok;
   }
 
+  /// Erro a lançar no próximo `sync` (simula o sistema recusar).
+  Object? failNext;
+
   @override
-  Future<void> sync(List<PlannedReminder> wanted) async => syncs.add(wanted);
+  Future<void> sync(List<PlannedReminder> wanted) async {
+    syncs.add(wanted);
+    final e = failNext;
+    failNext = null;
+    if (e != null) throw e;
+  }
 
   @override
   Future<void> showNow(PlannedReminder r) async => shown.add(r);
@@ -112,6 +120,26 @@ void main() {
     await tasks.delete(id);
     await settle();
     expect(notifier.current, isEmpty);
+  });
+
+  test('falha ao agendar aparece nos ajustes e tenta de novo', () async {
+    notifier.failNext = const ScheduleFailure(1, 'sem permissão');
+    await tasks.add(
+      title: 'Ligar pro médico',
+      dueAt: DateTime(2026, 12, 1, 15),
+      dueHasTime: true,
+    );
+    await settle();
+    expect(c.scheduleError, contains('sem permissão'));
+
+    await tasks.add(
+      title: 'Outra',
+      dueAt: DateTime(2026, 12, 1, 16),
+      dueHasTime: true,
+    );
+    await settle();
+    expect(c.scheduleError, isNull);
+    expect(notifier.current, hasLength(2));
   });
 
   test(

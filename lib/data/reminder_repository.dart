@@ -311,9 +311,16 @@ class ReminderRepository {
         }
       case TaskOccurrence(:final task):
         if (!s.tasks || item.done) return null;
+        final own = task.reminderMinutes;
+        if (own == noTaskReminder) return null;
         key = 'task:${task.syncId}';
         final kind = item.projected ? 'Rotina' : 'Task';
-        if (item.allDay) {
+        if (own != null) {
+          // Lembrete escolhido na própria task (como o dos cartões).
+          final r = _ownReminder(item.start, item.allDay, own, s, kind);
+          at = r.$1;
+          body = r.$2;
+        } else if (item.allDay) {
           final hour = s.allDayHour;
           if (hour == null) return null;
           at = _atHour(item.start, hour);
@@ -355,6 +362,40 @@ class ReminderRepository {
       title: item.title,
       body: body,
       channel: ReminderChannel.lembretes,
+    );
+  }
+
+  /// Hora e texto de um lembrete "tantos minutos antes" escolhido no item.
+  /// Sem horário: avisa na hora de "o dia todo" (ou 8h), tantos dias antes
+  /// quanto o lembrete pede.
+  static (DateTime, String) _ownReminder(
+    DateTime start,
+    bool allDay,
+    int minutes,
+    ReminderSettings s,
+    String kind,
+  ) {
+    if (allDay) {
+      final days = minutes ~/ 1440;
+      final at = _atHour(
+        DateTime(start.year, start.month, start.day - days),
+        s.allDayHour ?? 8,
+      );
+      return (
+        at,
+        days == 0
+            ? '$kind para hoje'
+            : '$kind para ${days == 1 ? 'amanhã' : DateFormat('dd/MM').format(start)}',
+      );
+    }
+    final at = start.subtract(Duration(minutes: minutes));
+    return (
+      at,
+      minutes == 0
+          ? '$kind para agora (${_hm.format(start)})'
+          : minutes < 1440
+          ? '$kind ${_whenLabel(at, start)} (em ${_minutes(minutes)})'
+          : '$kind ${_whenLabel(at, start)}',
     );
   }
 
