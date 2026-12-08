@@ -20,6 +20,7 @@ class TaskTile extends StatelessWidget {
     this.subtasksTotal = 0,
     this.expanded = false,
     this.onExpand,
+    this.dragHandle,
   });
 
   final Task task;
@@ -38,6 +39,9 @@ class TaskTile extends StatelessWidget {
 
   /// Abre/fecha as subtasks. Nulo = sem o botão.
   final VoidCallback? onExpand;
+
+  /// Alça para arrastar e mudar a ordem (no fim da linha). Nulo = sem.
+  final Widget? dragHandle;
 
   @override
   Widget build(BuildContext context) {
@@ -147,6 +151,7 @@ class TaskTile extends StatelessWidget {
               icon: Icon(expanded ? Icons.expand_less : Icons.expand_more),
               onPressed: onExpand,
             ),
+          ?dragHandle,
         ],
       ),
     );
@@ -188,9 +193,16 @@ class _Chip extends StatelessWidget {
         Icon(icon, size: 14, color: c),
         if (text.isNotEmpty) ...[
           const SizedBox(width: 4),
-          Text(
-            text,
-            style: Theme.of(context).textTheme.labelMedium?.copyWith(color: c),
+          // Texto longo (ex.: rotina em vários dias) corta com "…" em vez
+          // de passar da borda em tela estreita.
+          Flexible(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.labelMedium
+                  ?.copyWith(color: c),
+            ),
           ),
         ],
       ],

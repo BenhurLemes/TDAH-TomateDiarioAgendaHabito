@@ -236,6 +236,41 @@ void main() {
     expect(filha.parentId, mae);
   });
 
+  test('a ordem das tasks passa para o outro aparelho', () async {
+    final x = await a.tasks.add(title: 'x');
+    final y = await a.tasks.add(title: 'y');
+    await roundTrip();
+    a.tick();
+    await a.tasks.reorder([y, x]);
+    await roundTrip();
+    final inB = await b.tasks.watch(TaskFilter.pendentes).first;
+    expect(inB.map((t) => t.title), ['y', 'x']);
+
+    // Arquivo de versão antiga (sem "position") não desfaz a ordem daqui.
+    b.tick(30);
+    await b.tasks.save(inB.last.copyWith(title: 'x editada'));
+    await b.sync.syncNow();
+    final file = File(
+      '${folder.path}/TDAH-sync/${await b.sync.deviceId()}.json',
+    );
+    final text = await file.readAsString();
+    await file.writeAsString(
+      // Só o campo das tasks (as emoções também têm "position").
+      text.replaceAll(RegExp(r'\n\s*"position": [^\n]*,(?=\n\s*"tags")'), ''),
+    );
+    expect(
+      RegExp(r'"position": [^\n]*,\n\s*"tags"')
+          .hasMatch(await file.readAsString()),
+      isFalse,
+    );
+    final r = await a.sync.syncNow();
+    expect(r.warnings, isEmpty);
+    expect(
+      (await a.tasks.watch(TaskFilter.pendentes).first).map((t) => t.title),
+      ['y', 'x editada'],
+    );
+  });
+
   test('evento repetido e "apagar só este dia" passam para o outro', () async {
     final id = await a.agenda.addEvent(
       title: 'academia',

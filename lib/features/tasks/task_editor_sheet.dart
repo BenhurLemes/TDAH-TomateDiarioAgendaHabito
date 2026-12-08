@@ -253,18 +253,37 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           header(0, 0),
-          for (final (i, sub) in _newSubtasks.indexed)
-            ListTile(
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.check_box_outline_blank),
-              title: Text(sub),
-              trailing: IconButton(
-                tooltip: 'Tirar subtask',
-                icon: const Icon(Icons.close),
-                onPressed: () => setState(() => _newSubtasks.removeAt(i)),
-              ),
+          ReorderableListView(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            buildDefaultDragHandles: false,
+            proxyDecorator: reorderProxy,
+            onReorderItem: (from, to) => setState(
+              () => _newSubtasks.insert(to, _newSubtasks.removeAt(from)),
             ),
+            children: [
+              for (final (i, sub) in _newSubtasks.indexed)
+                ListTile(
+                  key: ValueKey((i, sub)),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.check_box_outline_blank),
+                  title: Text(sub),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: 'Tirar subtask',
+                        icon: const Icon(Icons.close),
+                        onPressed: () =>
+                            setState(() => _newSubtasks.removeAt(i)),
+                      ),
+                      ReorderHandle(index: i),
+                    ],
+                  ),
+                ),
+            ],
+          ),
           field(),
         ],
       );
@@ -279,33 +298,52 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             header(done, subs.length),
-            for (final sub in subs)
-              ListTile(
-                key: ValueKey(sub.task.id),
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                leading: Checkbox(
-                  value: sub.task.completedAt != null,
-                  onChanged: (v) =>
-                      widget.repo.setDone(sub.task.id, v ?? false),
-                ),
-                title: Text(
-                  sub.task.title,
-                  style: sub.task.completedAt != null
-                      ? TextStyle(
-                          decoration: TextDecoration.lineThrough,
-                          color: muted,
-                        )
-                      : null,
-                ),
-                subtitle: _subtaskDetails(sub),
-                onTap: () => _openSubtask(sub.task),
-                trailing: IconButton(
-                  tooltip: 'Apagar subtask',
-                  icon: const Icon(Icons.delete_outline),
-                  onPressed: () => _deleteSubtask(sub.task),
-                ),
-              ),
+            ReorderableListView(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              buildDefaultDragHandles: false,
+              proxyDecorator: reorderProxy,
+              onReorderItem: (from, to) {
+                final ids = [for (final s in subs) s.task.id];
+                ids.insert(to, ids.removeAt(from));
+                widget.repo.reorder(ids);
+              },
+              children: [
+                for (final (i, sub) in subs.indexed)
+                  ListTile(
+                    key: ValueKey(sub.task.id),
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Checkbox(
+                      value: sub.task.completedAt != null,
+                      onChanged: (v) =>
+                          widget.repo.setDone(sub.task.id, v ?? false),
+                    ),
+                    title: Text(
+                      sub.task.title,
+                      style: sub.task.completedAt != null
+                          ? TextStyle(
+                              decoration: TextDecoration.lineThrough,
+                              color: muted,
+                            )
+                          : null,
+                    ),
+                    subtitle: _subtaskDetails(sub),
+                    onTap: () => _openSubtask(sub.task),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'Apagar subtask',
+                          icon: const Icon(Icons.delete_outline),
+                          onPressed: () => _deleteSubtask(sub.task),
+                        ),
+                        ReorderHandle(index: i),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
             if (_deletedSubtask != null)
               Row(
                 children: [

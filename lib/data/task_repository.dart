@@ -115,8 +115,6 @@ class TaskRepository {
   Stream<List<Task>> watch(TaskFilter filter) {
     final endOfToday = _endOfDay(_clock());
     final q = _db.select(_db.tasks);
-    final t = _db.tasks;
-
     switch (filter) {
       case TaskFilter.hoje:
         q.where(
@@ -136,15 +134,68 @@ class TaskRepository {
         return q.watch();
     }
 
-    q.orderBy([
-      // Sem data vai para o fim.
-      (_) => OrderingTerm.asc(t.dueAt.isNull()),
-      (_) => OrderingTerm.asc(t.dueAt),
-      (_) => OrderingTerm.desc(t.priority),
-      (_) => OrderingTerm.asc(t.createdAt),
-    ]);
-    return q.watch();
+    return q.watch().map((tasks) => sortPending(tasks, _clock()));
   }
+
+  /// Grupo em que a ordem à mão vale: o dia da task, com as atrasadas
+  /// juntas com as de hoje (é tudo "para fazer hoje"). Sem data = nulo.
+  static DateTime? orderGroup(Task t, DateTime now) {
+    final due = t.dueAt;
+    if (due == null) return null;
+    final today = DateTime(now.year, now.month, now.day);
+    final day = DateTime(due.year, due.month, due.day);
+    return day.isBefore(today) ? today : day;
+  }
+
+  /// Ordem das tasks pendentes: por dia (sem data no fim); dentro do dia,
+  /// primeiro as que têm ordem escolhida à mão, depois pela hora,
+  /// prioridade e criação.
+  static List<Task> sortPending(List<Task> tasks, DateTime now) {
+    int cmp(Task a, Task b) {
+      final ga = orderGroup(a, now), gb = orderGroup(b, now);
+      if (ga != gb) {
+        if (ga == null) return 1;
+        if (gb == null) return -1;
+        return ga.compareTo(gb);
+      }
+      final byPosition = _comparePosition(a, b);
+      if (byPosition != 0) return byPosition;
+      final da = a.dueAt, db = b.dueAt;
+      if (da != null && db != null && da != db) return da.compareTo(db);
+      if (a.priority != b.priority) {
+        return b.priority.index.compareTo(a.priority.index);
+      }
+      final c = a.createdAt.compareTo(b.createdAt);
+      return c != 0 ? c : a.id.compareTo(b.id);
+    }
+
+    return [...tasks]..sort(cmp);
+  }
+
+  /// Com ordem à mão primeiro (menor número antes); sem ordem empata.
+  static int _comparePosition(Task a, Task b) {
+    final pa = a.position, pb = b.position;
+    if (pa == null && pb == null) return 0;
+    if (pa == null) return 1;
+    if (pb == null) return -1;
+    return pa.compareTo(pb);
+  }
+
+  /// Grava a ordem escolhida à mão: [orderedIds] são as tasks de um mesmo
+  /// grupo (mesmo dia, ou subtasks da mesma mãe) já na ordem nova. Só as
+  /// que mudaram de número ganham `updatedAt` novo (para sincronizar).
+  Future<void> reorder(List<int> orderedIds) => _db.transaction(() async {
+    final now = _clock();
+    for (final (i, id) in orderedIds.indexed) {
+      final pos = i + 1.0;
+      await (_db.update(_db.tasks)..where(
+            (t) =>
+                t.id.equals(id) &
+                (t.position.isNull() | t.position.equals(pos).not()),
+          ))
+          .write(TasksCompanion(position: Value(pos), updatedAt: Value(now)));
+    }
+  });
 
   /// Como [watch], com o progresso das subtasks e o nome da task "mãe".
   ///
@@ -171,14 +222,19 @@ class TaskRepository {
         ];
       });
 
-  /// Subtasks diretas de uma task, na ordem em que foram criadas.
+  /// Ordem das subtasks: a escolhida à mão primeiro, depois a de criação.
+  static final _subtaskOrder = <OrderClauseGenerator<$TasksTable>>[
+    (t) => OrderingTerm.asc(t.position.isNull()),
+    (t) => OrderingTerm.asc(t.position),
+    (t) => OrderingTerm.asc(t.createdAt),
+    (t) => OrderingTerm.asc(t.id),
+  ];
+
+  /// Subtasks diretas de uma task, na ordem escolhida (ou de criação).
   Stream<List<TaskItem>> watchSubtasks(int parentId) =>
       (_db.select(_db.tasks)
             ..where((t) => t.parentId.equals(parentId))
-            ..orderBy([
-              (t) => OrderingTerm.asc(t.createdAt),
-              (t) => OrderingTerm.asc(t.id),
-            ]))
+            ..orderBy(_subtaskOrder))
           .watch()
           .asyncMap((tasks) async {
             final family = _Family(await _db.select(_db.tasks).get());
@@ -189,10 +245,7 @@ class TaskRepository {
   Future<List<Task>> subtasksOf(int parentId) =>
       (_db.select(_db.tasks)
             ..where((t) => t.parentId.equals(parentId))
-            ..orderBy([
-              (t) => OrderingTerm.asc(t.createdAt),
-              (t) => OrderingTerm.asc(t.id),
-            ]))
+            ..orderBy(_subtaskOrder))
           .get();
 
   /// Quantas tasks pendentes existem para hoje (inclui atrasadas).
@@ -332,6 +385,8 @@ class TaskRepository {
                 recurrence: Value(rule),
                 repeatedFromId: Value(id),
                 parentId: Value(task.parentId),
+                // A próxima fica no mesmo lugar da lista.
+                position: Value(task.position),
                 createdAt: Value(now),
                 updatedAt: Value(stamp),
               ),
@@ -445,6 +500,7 @@ class TaskRepository {
               estimatedPomodoros: Value(child.estimatedPomodoros),
               recurrence: Value(child.recurrence),
               parentId: Value(toId),
+              position: Value(child.position),
               createdAt: Value(child.createdAt),
               updatedAt: Value(stamp),
             ),

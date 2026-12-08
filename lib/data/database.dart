@@ -94,6 +94,11 @@ class Tasks extends Table {
   /// [TaskRepository], deixando a marca de apagado de cada uma.
   IntColumn get parentId => integer().nullable()();
 
+  /// Ordem escolhida à mão (arrastando) entre as tasks do mesmo dia ou da
+  /// mesma mãe. Nulo = sem ordem própria: vem depois das ordenadas, pela
+  /// hora e prioridade. A próxima ocorrência de uma rotina herda o número.
+  RealColumn get position => real().nullable()();
+
   /// Quando foi concluída. Nulo = pendente.
   DateTimeColumn get completedAt => dateTime().nullable()();
 
@@ -483,7 +488,7 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'tdah_app'));
 
   @override
-  int get schemaVersion => 10;
+  int get schemaVersion => 11;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -607,6 +612,14 @@ class AppDatabase extends _$AppDatabase {
         final columns = await customSelect('PRAGMA table_info(tasks)').get();
         if (!columns.any((c) => c.read<String>('name') == 'reminder_minutes')) {
           await m.addColumn(tasks, tasks.reminderMinutes);
+        }
+      }
+      if (from < 11) {
+        // Ordem das tasks escolhida à mão. Só uma coluna nova (vazia = ordem
+        // automática). Nada é apagado.
+        final columns = await customSelect('PRAGMA table_info(tasks)').get();
+        if (!columns.any((c) => c.read<String>('name') == 'position')) {
+          await m.addColumn(tasks, tasks.position);
         }
       }
     },

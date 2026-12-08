@@ -981,6 +981,7 @@ class SyncRepository {
     'recurrence': t.recurrence?.encode(),
     'repeatedFrom': repeatedFrom,
     'parent': parent,
+    'position': t.position,
     'tags': [...tags]..sort(),
     'completedAt': _ms(t.completedAt),
     'createdAt': _ms(t.createdAt),
@@ -1008,6 +1009,10 @@ class SyncRepository {
       recurrence: Value(
         recurrence == null ? null : Recurrence.decode(recurrence),
       ),
+      // Arquivo de versão antiga não tem a ordem: fica a que já está aqui.
+      position: r.containsKey('position')
+          ? Value((r['position'] as num?)?.toDouble())
+          : const Value.absent(),
       completedAt: Value(_date(r['completedAt'])),
       createdAt: Value(_date(r['createdAt'])!),
       updatedAt: Value(_date(r['updatedAt'])!),
