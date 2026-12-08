@@ -167,14 +167,14 @@ void main() {
     expect(v.columns[0].cards.length, 3);
   });
 
-  test('migração da versão 9 acrescenta a ordem sem perder tasks', () async {
-    final tmp = await Directory.systemTemp.createTemp('tdah_v9_');
-    final file = File('${tmp.path}/v9.sqlite');
+  test('migração da versão 10 acrescenta a ordem sem perder tasks', () async {
+    final tmp = await Directory.systemTemp.createTemp('tdah_v10_');
+    final file = File('${tmp.path}/v10.sqlite');
     final old = AppDatabase(NativeDatabase(file));
     await TaskRepository(old).add(title: 'antiga');
     for (final sql in [
       'ALTER TABLE tasks DROP COLUMN position',
-      'PRAGMA user_version = 9',
+      'PRAGMA user_version = 10',
     ]) {
       await old.customStatement(sql);
     }

@@ -4,6 +4,7 @@ import '../../ui/app_theme.dart';
 
 import '../../data/database.dart';
 import '../../data/tag_repository.dart';
+import '../../data/task_repository.dart';
 import '../pomodoro/pomodoro_scope.dart';
 import '../tags/tag_widgets.dart';
 import 'due_label.dart';
@@ -66,6 +67,16 @@ class TaskTile extends StatelessWidget {
           text: overdue ? 'Atrasada · $due' : due,
           color: overdue ? scheme.error : null,
         ),
+      if (task.dueAt != null && task.reminderMinutes != null)
+        task.reminderMinutes == noTaskReminder
+            ? const _Chip(icon: Icons.notifications_off_outlined, text: '')
+            : _Chip(
+                icon: Icons.notifications_active_outlined,
+                text: taskReminderLabel(
+                  task.reminderMinutes,
+                  hasTime: task.dueHasTime,
+                ),
+              ),
       if (task.recurrence != null)
         _Chip(icon: Icons.repeat, text: task.recurrence!.describe()),
       if (task.estimatedPomodoros > 0)

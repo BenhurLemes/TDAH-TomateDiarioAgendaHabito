@@ -175,4 +175,65 @@ void main() {
     await db.close();
     await tester.pump(const Duration(seconds: 5));
   });
+
+  testWidgets('lembrete escolhido no editor fica salvo na task', (
+    tester,
+  ) async {
+    final db = AppDatabase(
+      DatabaseConnection(
+        NativeDatabase.memory(),
+        closeStreamsSynchronously: true,
+      ),
+    );
+    final tasks = TaskRepository(db);
+    await tester.runAsync(() async {
+      await tasks.add(
+        title: 'Consulta',
+        dueAt: DateTime.now().add(const Duration(days: 1)),
+      );
+    });
+    await tester.pumpWidget(
+      TdahApp(
+        agenda: AgendaRepository(db, tasks),
+        diary: DiaryRepository(db),
+        tags: TagRepository(db),
+        sync: SyncController(SyncRepository(db, deviceName: 'teste')),
+        pomodoro: PomodoroController(PomodoroRepository(db, tasks)),
+      ),
+    );
+    await settle(tester);
+    await tester.tap(find.text('Todas'));
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 1));
+
+    await tester.tap(find.text('Consulta'));
+    await settle(tester);
+    // Sem horário: explica quando vai avisar.
+    expect(find.text('Padrão (Ajustes > Avisos)'), findsOneWidget);
+    expect(find.textContaining('Sem horário: avisa'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Padrão (Ajustes > Avisos)'));
+    await settle(tester);
+    await tester.tap(find.text('Padrão (Ajustes > Avisos)'));
+    await settle(tester);
+    await tester.tap(find.text('1 dia antes').last);
+    await settle(tester);
+    await tester.ensureVisible(find.text('Salvar'));
+    await settle(tester);
+    await tester.tap(find.text('Salvar'));
+    await settle(tester);
+
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 1)); // folha termina de fechar
+    // Na lista aparece o sininho com o lembrete.
+    expect(find.text('Editar task'), findsNothing);
+    expect(find.text('1 dia antes'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await db.close();
+    await tester.pump(const Duration(seconds: 5));
+  });
 }

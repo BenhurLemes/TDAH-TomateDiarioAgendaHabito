@@ -53,6 +53,9 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
   late int _pomodoros;
   Recurrence? _recurrence;
 
+  /// Lembrete próprio (minutos antes). `null` = padrão dos ajustes.
+  int? _reminder;
+
   /// Campo "Adicionar subtask…".
   final _subtaskField = TextEditingController();
 
@@ -89,6 +92,7 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
     }
     _pomodoros = t?.estimatedPomodoros ?? 0;
     _recurrence = t?.recurrence;
+    _reminder = t?.reminderMinutes;
     if (t != null) {
       _subtasks = widget.repo.watchSubtasks(t.id);
       final parentId = t.parentId;
@@ -149,6 +153,7 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
         priority: _priority,
         dueAt: _dueAt,
         dueHasTime: _time != null,
+        reminderMinutes: _reminder,
         estimatedPomodoros: _pomodoros,
         recurrence: _recurrence,
       );
@@ -161,6 +166,7 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
           priority: _priority,
           dueAt: Value(_dueAt),
           dueHasTime: _time != null,
+          reminderMinutes: Value(_reminder),
           estimatedPomodoros: _pomodoros,
           recurrence: Value(_recurrence),
         ),
@@ -372,6 +378,51 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
     return parts.isEmpty ? null : Text(parts.join(' · '));
   }
 
+  /// Lembrete da task, igual ao dos cartões do quadro.
+  Widget _reminderField(BuildContext context) {
+    final hasTime = _time != null;
+    final String? hint;
+    if (_date == null) {
+      hint = 'Escolha uma data para a task avisar.';
+    } else if (!hasTime && _reminder != noTaskReminder) {
+      hint =
+          'Sem horário: avisa na hora de "itens do dia todo" '
+          '(Ajustes > Avisos). Para avisar numa hora certa, escolha o horário.';
+    } else {
+      hint = null;
+    }
+    return DropdownButtonFormField<int?>(
+      key: ValueKey('lembrete-$hasTime'),
+      initialValue: _reminder,
+      isExpanded: true,
+      decoration: InputDecoration(
+        labelText: 'Lembrete',
+        prefixIcon: Icon(
+          _reminder == noTaskReminder
+              ? Icons.notifications_off_outlined
+              : Icons.notifications_outlined,
+        ),
+        helperText: hint,
+        helperMaxLines: 3,
+        border: const OutlineInputBorder(),
+      ),
+      items: [
+        for (final m in taskReminderOptions)
+          // Sem horário, "5 min antes" e "No dia" seriam a mesma coisa.
+          if (hasTime || m == null || m <= 0 || m >= 1440 || m == _reminder)
+            DropdownMenuItem(
+              value: m,
+              child: Text(taskReminderLabel(m, hasTime: hasTime)),
+            ),
+      ],
+      onChanged: (v) => setState(() {
+        _reminder = v;
+        // Lembrete precisa de data: sem data, vale hoje.
+        if (v != null && v != noTaskReminder) _date ??= DateTime.now();
+      }),
+    );
+  }
+
   Future<void> _delete() async {
     await widget.repo.delete(widget.task!.id);
     if (mounted) Navigator.pop(context, EditorResult.deleted);
@@ -461,6 +512,7 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
                           _date = null;
                           _time = null;
                           _recurrence = null;
+                          _reminder = null;
                         }),
                 ),
                 InputChip(
@@ -482,6 +534,8 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
                 ),
               ],
             ),
+            const SizedBox(height: 12),
+            _reminderField(context),
             const SizedBox(height: 12),
             TagSelector(selected: tagIds, onChanged: setTagIds),
             const SizedBox(height: 16),
