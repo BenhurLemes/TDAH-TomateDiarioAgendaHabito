@@ -215,14 +215,14 @@ void main() {
     expect(again.settings.shortBreakMinutes, 10);
     expect(again.settings.blocksBeforeLongBreak, 4);
     expect(again.settings.alarm, isTrue);
-    expect(again.settings.autoFloat, isFalse);
+    expect(again.settings.autoFloat, isTrue);
     await again.saveSettings(
-      again.settings.copyWith(alarm: false, autoFloat: true),
+      again.settings.copyWith(alarm: false, autoFloat: false),
     );
     final third = make();
     await third.load();
     expect(third.settings.alarm, isFalse);
-    expect(third.settings.autoFloat, isTrue);
+    expect(third.settings.autoFloat, isFalse);
   });
 
   test('alarme toca no fim da fase e espera desativar', () async {
@@ -311,5 +311,55 @@ void main() {
     // Escolher o mesmo do padrão não conta como diferente.
     again.setCustomTimes(again.settings);
     expect(again.hasCustomTimes, isFalse);
+  });
+
+  test('tempos próprios da task valem no foco dela', () async {
+    final id = await tasks.add(title: 'ler', pomodoroTimes: '50/10/20');
+    final other = await tasks.add(title: 'email');
+    final c = make();
+    await c.load();
+    c.focusOn((await tasks.getById(id))!);
+    expect(c.hasTaskTimes, isTrue);
+    expect(c.remaining, const Duration(minutes: 50));
+    now = now.add(const Duration(minutes: 50));
+    c.tick();
+    expect(c.remaining, const Duration(minutes: 10));
+    c.stop();
+
+    // Task sem tempos próprios: padrão.
+    c.selectTask(other, task: await tasks.getById(other));
+    expect(c.hasTaskTimes, isFalse);
+    c.startFocus();
+    expect(c.remaining, const Duration(minutes: 25));
+    c.stop();
+
+    // "Só desta vez" passa na frente da task.
+    c.selectTask(id);
+    await pumpEventQueue();
+    expect(c.timing.focusMinutes, 50);
+    c.setCustomTimes(c.timing.copyWith(focusMinutes: 15));
+    c.startFocus();
+    expect(c.remaining, const Duration(minutes: 15));
+    c.useDefaultTimes();
+    expect(c.timing.focusMinutes, 50);
+
+    // Abrir o app de novo segue a task escolhida.
+    await c.flush();
+    final again = make();
+    await again.load();
+    await pumpEventQueue();
+    expect(again.timing.shortBreakMinutes, 10);
+  });
+
+  test('rotina leva os tempos do pomodoro para a próxima', () async {
+    final id = await tasks.add(
+      title: 'treino',
+      dueAt: now,
+      pomodoroTimes: '45/15/30',
+      recurrence: Recurrence(frequency: RepeatFrequency.diaria),
+    );
+    await tasks.setDone(id, true);
+    final next = (await tasks.watch(TaskFilter.pendentes).first).single;
+    expect(next.pomodoroTimes, '45/15/30');
   });
 }

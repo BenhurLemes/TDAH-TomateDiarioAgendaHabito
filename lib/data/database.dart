@@ -76,6 +76,11 @@ class Tasks extends Table {
 
   IntColumn get estimatedPomodoros =>
       integer().withDefault(const Constant(0))();
+
+  /// Tempos do pomodoro próprios da task, "foco/pausa curta/pausa longa"
+  /// em minutos (ex.: "50/10/20"; ver `PomodoroSettings.withTaskTimes`).
+  /// Nulo = os tempos padrão do Foco.
+  TextColumn get pomodoroTimes => text().nullable()();
   IntColumn get completedPomodoros =>
       integer().withDefault(const Constant(0))();
 
@@ -488,7 +493,7 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'tdah_app'));
 
   @override
-  int get schemaVersion => 11;
+  int get schemaVersion => 12;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -620,6 +625,13 @@ class AppDatabase extends _$AppDatabase {
         final columns = await customSelect('PRAGMA table_info(tasks)').get();
         if (!columns.any((c) => c.read<String>('name') == 'position')) {
           await m.addColumn(tasks, tasks.position);
+        }
+      }
+      if (from < 12) {
+        // Tempos do pomodoro de cada task. Vazio = tempos padrão.
+        final columns = await customSelect('PRAGMA table_info(tasks)').get();
+        if (!columns.any((c) => c.read<String>('name') == 'pomodoro_times')) {
+          await m.addColumn(tasks, tasks.pomodoroTimes);
         }
       }
     },

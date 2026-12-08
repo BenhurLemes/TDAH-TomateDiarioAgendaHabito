@@ -290,6 +290,7 @@ class TaskRepository {
     bool dueHasTime = false,
     int? reminderMinutes,
     int estimatedPomodoros = 0,
+    String? pomodoroTimes,
     Recurrence? recurrence,
     int? parentId,
   }) {
@@ -306,6 +307,7 @@ class TaskRepository {
             // Lembrete só faz sentido com data.
             reminderMinutes: Value(dueAt == null ? null : reminderMinutes),
             estimatedPomodoros: Value(estimatedPomodoros),
+            pomodoroTimes: Value(pomodoroTimes),
             // Rotina só faz sentido com data.
             recurrence: Value(dueAt == null ? null : recurrence),
             parentId: Value(parentId),
@@ -382,6 +384,7 @@ class TaskRepository {
                 dueHasTime: Value(task.dueHasTime),
                 reminderMinutes: Value(task.reminderMinutes),
                 estimatedPomodoros: Value(task.estimatedPomodoros),
+                pomodoroTimes: Value(task.pomodoroTimes),
                 recurrence: Value(rule),
                 repeatedFromId: Value(id),
                 parentId: Value(task.parentId),
@@ -498,6 +501,7 @@ class TaskRepository {
               dueHasTime: Value(child.dueHasTime),
               reminderMinutes: Value(child.reminderMinutes),
               estimatedPomodoros: Value(child.estimatedPomodoros),
+              pomodoroTimes: Value(child.pomodoroTimes),
               recurrence: Value(child.recurrence),
               parentId: Value(toId),
               position: Value(child.position),
