@@ -42,6 +42,8 @@ class FloatingWindow extends ChangeNotifier {
 
   Future<Object?> _onCall(MethodCall call) async {
     if (call.method == 'pipMudou') _setFloating(call.arguments == true);
+    // Desktop: minimizou/fechou com o pomodoro correndo e a janela flutuou.
+    if (call.method == 'flutuou') _setFloating(true);
     return null;
   }
 
@@ -85,11 +87,12 @@ class FloatingWindow extends ChangeNotifier {
     _setFloating(false);
   }
 
-  /// Android: entrar sozinho na janelinha ao sair do app (botão de início).
+  /// Entrar sozinho na janelinha: no Android ao sair do app (início ou
+  /// troca de app); no Windows e no Linux ao minimizar ou fechar a janela.
   Future<void> setAutoEnter(bool on) async {
-    if (!isAndroid || on == _autoEnter) return;
+    if (!supported || on == _autoEnter) return;
     _autoEnter = on;
-    await _invoke<void>('pipAutomatico', on);
+    await _invoke<void>(isAndroid ? 'pipAutomatico' : 'flutuarAoSair', on);
   }
 
   /// Liga o "entrar sozinho" só enquanto o pomodoro conta e o ajuste

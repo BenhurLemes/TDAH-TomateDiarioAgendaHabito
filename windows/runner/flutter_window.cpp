@@ -40,6 +40,10 @@ bool FlutterWindow::OnCreate() {
           const auto* ligar = std::get_if<bool>(call.arguments());
           Flutuar(ligar != nullptr && *ligar);
           result->Success(flutter::EncodableValue(true));
+        } else if (call.method_name() == "flutuarAoSair") {
+          const auto* ligar = std::get_if<bool>(call.arguments());
+          flutuar_ao_sair_ = ligar != nullptr && *ligar;
+          result->Success();
         } else if (call.method_name() == "trazerParaFrente") {
           TrazerParaFrente();
           result->Success();
@@ -118,6 +122,15 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  // Pomodoro correndo: minimizar ou fechar deixa o cronômetro flutuando em
+  // vez de sumir com a janela.
+  if (flutuar_ao_sair_ && !flutuando_ &&
+      ((message == WM_SYSCOMMAND && (wparam & 0xFFF0) == SC_MINIMIZE) ||
+       message == WM_CLOSE)) {
+    Flutuar(true);
+    if (janela_) janela_->InvokeMethod("flutuou", nullptr);
+    return 0;
+  }
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =

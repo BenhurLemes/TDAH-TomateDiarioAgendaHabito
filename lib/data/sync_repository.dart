@@ -977,6 +977,7 @@ class SyncRepository {
     'dueHasTime': t.dueHasTime,
     'reminderMinutes': t.reminderMinutes,
     'estimatedPomodoros': t.estimatedPomodoros,
+    'pomodoroTimes': t.pomodoroTimes,
     'completedPomodoros': t.completedPomodoros,
     'recurrence': t.recurrence?.encode(),
     'repeatedFrom': repeatedFrom,
@@ -1005,6 +1006,10 @@ class SyncRepository {
           ? Value(r['reminderMinutes'] as int?)
           : const Value.absent(),
       estimatedPomodoros: Value(r['estimatedPomodoros'] as int),
+      // Arquivo de versão antiga (sem o campo) mantém os tempos locais.
+      pomodoroTimes: r.containsKey('pomodoroTimes')
+          ? Value(r['pomodoroTimes'] as String?)
+          : const Value.absent(),
       completedPomodoros: Value(r['completedPomodoros'] as int),
       recurrence: Value(
         recurrence == null ? null : Recurrence.decode(recurrence),

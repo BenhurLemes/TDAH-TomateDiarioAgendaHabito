@@ -3,10 +3,13 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/database.dart';
+import '../../data/pomodoro_repository.dart' show PomodoroSettings;
 import '../../data/tag_repository.dart';
 import '../../data/task_repository.dart';
 import '../../ui/widgets.dart';
 import '../agenda/recurrence_picker.dart';
+import '../pomodoro/pomodoro_page.dart' show showPomodoroTimesDialog;
+import '../pomodoro/pomodoro_scope.dart';
 import '../tags/tag_widgets.dart';
 
 /// O que aconteceu no editor.
@@ -52,6 +55,9 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
   TimeOfDay? _time;
   late int _pomodoros;
 
+  /// Tempos do pomodoro próprios ("50/10/20"). `null` = padrão do Foco.
+  String? _pomodoroTimes;
+
   /// Regra da rotina, sempre sem a pausa (a pausa fica em [_paused]).
   Recurrence? _recurrence;
 
@@ -96,6 +102,7 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
       _time = TimeOfDay.fromDateTime(t.dueAt!);
     }
     _pomodoros = t?.estimatedPomodoros ?? 0;
+    _pomodoroTimes = t?.pomodoroTimes;
     _recurrence = t?.recurrence?.copyWith(paused: false);
     _paused = t?.recurrence?.paused ?? false;
     _reminder = t?.reminderMinutes;
@@ -162,6 +169,7 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
         dueHasTime: _time != null,
         reminderMinutes: _reminder,
         estimatedPomodoros: _pomodoros,
+        pomodoroTimes: _pomodoroTimes,
         recurrence: recurrence,
       );
     } else {
@@ -175,6 +183,7 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
           dueHasTime: _time != null,
           reminderMinutes: Value(_reminder),
           estimatedPomodoros: _pomodoros,
+          pomodoroTimes: Value(_pomodoroTimes),
           recurrence: Value(recurrence),
         ),
       );
@@ -440,6 +449,42 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
     if (mounted) Navigator.pop(context, EditorResult.deleted);
   }
 
+  /// Tempos do pomodoro desta task (ou o padrão do Foco).
+  Widget _pomodoroTimesTile(BuildContext context) {
+    final defaults =
+        PomodoroScope.read(context)?.settings ?? const PomodoroSettings();
+    final own = defaults.withTaskTimes(_pomodoroTimes);
+    final t = own ?? defaults;
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: const Icon(Icons.av_timer),
+      title: const Text('Tempos do pomodoro'),
+      subtitle: Text(
+        '${own == null ? 'Padrão' : 'Desta task'}: foco ${t.focusMinutes} · '
+        'pausa ${t.shortBreakMinutes} · longa ${t.longBreakMinutes} min',
+      ),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () async {
+        final choice = await showPomodoroTimesDialog(
+          context,
+          initial: t,
+          title: 'Tempos desta task',
+          note:
+              'Valem sempre que focar nesta task. "Usar o padrão" volta '
+              'aos tempos do Foco.',
+          offerDefault: true,
+        );
+        if (choice == null || !mounted) return;
+        final times = choice.times;
+        setState(
+          () => _pomodoroTimes = times == null || times.sameTimes(defaults)
+              ? null
+              : times.taskTimesText,
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final dateText = _date == null
@@ -608,6 +653,7 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
                 ),
               ],
             ),
+            _pomodoroTimesTile(context),
             const SizedBox(height: 16),
             _subtasksSection(context),
             const SizedBox(height: 16),
