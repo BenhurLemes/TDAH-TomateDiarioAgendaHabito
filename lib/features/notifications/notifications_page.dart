@@ -67,6 +67,10 @@ class _Body extends StatelessWidget {
         SwitchListTile(
           secondary: const Icon(Icons.check_circle_outline),
           title: const Text('Tasks e cartões com data'),
+          subtitle: const Text(
+            'Task sem data não avisa. Cada task pode ter o próprio lembrete '
+            '(campo Lembrete ao editar a task).',
+          ),
           value: s.tasks,
           onChanged: (v) => save(s.copyWith(tasks: v)),
         ),
@@ -113,6 +117,7 @@ class _Body extends StatelessWidget {
         ListTile(
           leading: const Icon(Icons.check_circle_outline),
           title: const Text('Tasks com horário'),
+          subtitle: const Text('Padrão das tasks sem lembrete próprio'),
           enabled: s.tasks,
           trailing: DropdownButton<int>(
             value: s.taskMinutesBefore,
@@ -144,6 +149,12 @@ class _Body extends StatelessWidget {
         ),
         const SizedBox(height: 16),
         Text('Próximos avisos', style: theme.textTheme.titleMedium),
+        if (c.scheduleError != null)
+          ListTile(
+            leading: Icon(Icons.error_outline, color: theme.colorScheme.error),
+            title: const Text('Alguns avisos não foram agendados'),
+            subtitle: Text(c.scheduleError!),
+          ),
         if (c.upcoming.isEmpty)
           const ListTile(title: Text('Nenhum aviso nos próximos dias'))
         else

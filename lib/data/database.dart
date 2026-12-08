@@ -39,6 +39,9 @@ String deriveSyncId(String parent, String salt) {
   return fnv(1) + fnv(2);
 }
 
+/// [Tasks.reminderMinutes] que desliga o aviso de uma task.
+const noTaskReminder = -1;
+
 /// Uma task da lista.
 ///
 /// Pensada para crescer junto com o app:
@@ -65,6 +68,11 @@ class Tasks extends Table {
 
   /// Se `false`, só o dia de [dueAt] importa (task "o dia todo").
   BoolColumn get dueHasTime => boolean().withDefault(const Constant(false))();
+
+  /// Lembrete próprio da task: quantos minutos antes de [dueAt] avisar
+  /// (como o lembrete dos cartões). Nulo = o padrão de Ajustes > Avisos;
+  /// [noTaskReminder] = não avisar esta task.
+  IntColumn get reminderMinutes => integer().nullable()();
 
   IntColumn get estimatedPomodoros =>
       integer().withDefault(const Constant(0))();
@@ -475,7 +483,7 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'tdah_app'));
 
   @override
-  int get schemaVersion => 9;
+  int get schemaVersion => 10;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -591,6 +599,14 @@ class AppDatabase extends _$AppDatabase {
         final columns = await customSelect('PRAGMA table_info(boards)').get();
         if (!columns.any((c) => c.read<String>('name') == 'task_id')) {
           await m.addColumn(boards, boards.taskId);
+        }
+      }
+      if (from < 10) {
+        // Lembrete próprio da task. Vazio = segue o padrão dos ajustes, então
+        // as tasks que já existem continuam avisando como antes.
+        final columns = await customSelect('PRAGMA table_info(tasks)').get();
+        if (!columns.any((c) => c.read<String>('name') == 'reminder_minutes')) {
+          await m.addColumn(tasks, tasks.reminderMinutes);
         }
       }
     },
