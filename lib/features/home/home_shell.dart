@@ -9,6 +9,7 @@ import '../agenda/agenda_page.dart';
 import '../boards/boards_page.dart';
 import '../diary/diary_page.dart';
 import '../notifications/notification_controller.dart';
+import '../pomodoro/floating_window.dart';
 import '../pomodoro/pomodoro_controller.dart';
 import '../pomodoro/pomodoro_page.dart';
 import '../sync/sync_controller.dart';
@@ -31,6 +32,7 @@ class HomeShell extends StatefulWidget {
     required this.pomodoro,
     this.notifications,
     this.updates,
+    this.floating,
   });
 
   final AgendaRepository agenda;
@@ -39,6 +41,7 @@ class HomeShell extends StatefulWidget {
   final PomodoroController pomodoro;
   final NotificationController? notifications;
   final UpdateController? updates;
+  final FloatingWindow? floating;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -84,6 +87,8 @@ class _HomeShellState extends State<HomeShell> {
   /// (Avisos com o app fechado chegam junto com as notificações.)
   void _onPhaseEnded(PomodoroPhase ended) {
     if (!mounted) return;
+    // Tocando como alarme: a tela do alarme já cobre tudo.
+    if (widget.pomodoro.ringing != null) return;
     unawaited(SystemSound.play(SystemSoundType.alert));
     unawaited(HapticFeedback.vibrate());
     final next = widget.pomodoro.phase;
@@ -138,7 +143,7 @@ class _HomeShellState extends State<HomeShell> {
       children: [
         TaskListPage(repo: widget.agenda.tasks),
         BoardsPage(repo: widget.agenda.boards),
-        PomodoroPage(controller: widget.pomodoro),
+        PomodoroPage(controller: widget.pomodoro, floating: widget.floating),
         AgendaPage(repo: widget.agenda),
         DiaryPage(repo: widget.diary),
         SyncPage(

@@ -19,6 +19,8 @@ import 'data/task_repository.dart';
 import 'features/appearance/appearance_controller.dart';
 import 'features/notifications/notification_controller.dart';
 import 'features/notifications/system_notifier.dart';
+import 'features/pomodoro/floating_window.dart';
+import 'features/pomodoro/pomodoro_alarm.dart';
 import 'features/pomodoro/pomodoro_controller.dart';
 import 'features/tray/autostart.dart';
 import 'features/tray/desktop_tray.dart';
@@ -71,6 +73,10 @@ Future<void> main() async {
     autostart: DesktopTray.supported ? Autostart() : null,
     trayActive: tray.active,
   );
+  // Cronômetro na janela flutuante e alarme do fim do foco/pausa.
+  final floating = FloatingWindow()..follow(pomodoro);
+  notifier.onAlarmDismissed = pomodoro.dismissAlarm;
+  PomodoroAlarm(pomodoro, notifier: notifier, window: floating).start();
   // Atualização pelo GitHub (Android, Windows e Linux).
   final updatePlatform = UpdatePlatform.current;
   final updates = updatePlatform == null
@@ -89,6 +95,7 @@ Future<void> main() async {
       appearance: appearance,
       notifications: notifications,
       updates: updates,
+      floating: floating,
     ),
   );
   // Depois de abrir a tela: no Android 13+ pode aparecer o pedido de

@@ -10,6 +10,14 @@ struct _MyApplication {
   // Aberto com --bandeja (ao ligar o computador): começa só com o ícone na
   // bandeja, sem mostrar a janela.
   gboolean start_hidden;
+  // Canal "tdah/janela": janela flutuante do pomodoro e alarme.
+  FlMethodChannel* janela;
+  GtkWindow* window;
+  // Janela pequena e sempre por cima (cronômetro do pomodoro), e como ela
+  // estava antes, para voltar igual.
+  gboolean flutuando;
+  gboolean antes_maximizada;
+  gint antes_x, antes_y, antes_largura, antes_altura;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -18,6 +26,65 @@ G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 static void first_frame_cb(MyApplication* self, FlView* view) {
   if (self->start_hidden) return;
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
+}
+
+// Cronômetro flutuante: janela pequena e sempre por cima das outras. No
+// Wayland o app não escolhe o lugar nem pode se pôr por cima sozinho: aí o
+// "manter acima" fica pelo menu da janela (Alt+F3 no KDE).
+static void flutuar(MyApplication* self, gboolean ligar) {
+  GtkWindow* w = self->window;
+  if (w == nullptr || ligar == self->flutuando) return;
+  if (ligar) {
+    self->antes_maximizada = gtk_window_is_maximized(w);
+    if (self->antes_maximizada) gtk_window_unmaximize(w);
+    gtk_window_get_position(w, &self->antes_x, &self->antes_y);
+    gtk_window_get_size(w, &self->antes_largura, &self->antes_altura);
+    gtk_window_set_keep_above(w, TRUE);
+    gtk_window_resize(w, 300, 190);
+    GdkWindow* gdk = gtk_widget_get_window(GTK_WIDGET(w));
+    if (gdk != nullptr) {
+      GdkMonitor* monitor = gdk_display_get_monitor_at_window(
+          gdk_window_get_display(gdk), gdk);
+      if (monitor != nullptr) {
+        GdkRectangle area;
+        gdk_monitor_get_workarea(monitor, &area);
+        gtk_window_move(w, area.x + area.width - 300 - 16,
+                        area.y + area.height - 190 - 16);
+      }
+    }
+  } else {
+    gtk_window_set_keep_above(w, FALSE);
+    gtk_window_resize(w, self->antes_largura, self->antes_altura);
+    gtk_window_move(w, self->antes_x, self->antes_y);
+    if (self->antes_maximizada) gtk_window_maximize(w);
+  }
+  self->flutuando = ligar;
+}
+
+static void janela_cb(FlMethodChannel* channel, FlMethodCall* call,
+                      gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  const gchar* metodo = fl_method_call_get_name(call);
+  if (g_strcmp0(metodo, "flutuar") == 0) {
+    FlValue* args = fl_method_call_get_args(call);
+    gboolean ligar = args != nullptr &&
+                     fl_value_get_type(args) == FL_VALUE_TYPE_BOOL &&
+                     fl_value_get_bool(args);
+    flutuar(self, ligar);
+    g_autoptr(FlValue) ok = fl_value_new_bool(TRUE);
+    fl_method_call_respond_success(call, ok, nullptr);
+  } else if (g_strcmp0(metodo, "trazerParaFrente") == 0) {
+    // Alarme: mostra a janela (mesmo escondida na bandeja) e pede atenção.
+    if (self->window != nullptr) {
+      gtk_widget_show(GTK_WIDGET(self->window));
+      gtk_window_deiconify(self->window);
+      gtk_window_present(self->window);
+      gtk_window_set_urgency_hint(self->window, TRUE);
+    }
+    fl_method_call_respond_success(call, nullptr, nullptr);
+  } else {
+    fl_method_call_respond_not_implemented(call, nullptr);
+  }
 }
 
 // Implements GApplication::activate.
@@ -80,6 +147,21 @@ static void my_application_activate(GApplication* application) {
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
 
+  self->window = window;
+  // O pedido de atenção do alarme sai quando a janela recebe o foco.
+  g_signal_connect(window, "focus-in-event",
+                   G_CALLBACK(+[](GtkWidget* w, GdkEvent*, gpointer) {
+                     gtk_window_set_urgency_hint(GTK_WINDOW(w), FALSE);
+                     return FALSE;
+                   }),
+                   nullptr);
+  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  self->janela = fl_method_channel_new(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)), "tdah/janela",
+      FL_METHOD_CODEC(codec));
+  fl_method_channel_set_method_call_handler(self->janela, janela_cb, self,
+                                            nullptr);
+
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
 
@@ -129,6 +211,7 @@ static void my_application_shutdown(GApplication* application) {
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
+  g_clear_object(&self->janela);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
 

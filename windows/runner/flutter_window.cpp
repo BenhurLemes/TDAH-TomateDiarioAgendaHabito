@@ -4,6 +4,8 @@
 
 #include "flutter/generated_plugin_registrant.h"
 
+#include <flutter_windows.h>
+
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
 
@@ -27,6 +29,25 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
+  janela_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+      flutter_controller_->engine()->messenger(), "tdah/janela",
+      &flutter::StandardMethodCodec::GetInstance());
+  janela_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        if (call.method_name() == "flutuar") {
+          const auto* ligar = std::get_if<bool>(call.arguments());
+          Flutuar(ligar != nullptr && *ligar);
+          result->Success(flutter::EncodableValue(true));
+        } else if (call.method_name() == "trazerParaFrente") {
+          TrazerParaFrente();
+          result->Success();
+        } else {
+          result->NotImplemented();
+        }
+      });
+
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
   });
@@ -39,7 +60,53 @@ bool FlutterWindow::OnCreate() {
   return true;
 }
 
+// Cronômetro flutuante: a janela fica pequena, no canto de baixo à direita
+// da tela, e sempre por cima das outras. Ao voltar, retoma o lugar e o
+// tamanho de antes (inclusive maximizada).
+void FlutterWindow::Flutuar(bool ligar) {
+  HWND hwnd = GetHandle();
+  if (hwnd == nullptr || ligar == flutuando_) return;
+  if (ligar) {
+    antes_.length = sizeof(WINDOWPLACEMENT);
+    GetWindowPlacement(hwnd, &antes_);
+    if (IsZoomed(hwnd) || IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+    const double escala = FlutterDesktopGetDpiForHWND(hwnd) / 96.0;
+    const int largura = static_cast<int>(300 * escala);
+    const int altura = static_cast<int>(190 * escala);
+    MONITORINFO mi = {sizeof(MONITORINFO)};
+    GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mi);
+    const int margem = static_cast<int>(16 * escala);
+    const int x = mi.rcWork.right - largura - margem;
+    const int y = mi.rcWork.bottom - altura - margem;
+    SetWindowPos(hwnd, HWND_TOPMOST, x, y, largura, altura, SWP_SHOWWINDOW);
+  } else {
+    SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+    SetWindowPlacement(hwnd, &antes_);
+  }
+  flutuando_ = ligar;
+}
+
+// Alarme: traz a janela para a frente (mesmo minimizada).
+void FlutterWindow::TrazerParaFrente() {
+  HWND hwnd = GetHandle();
+  if (hwnd == nullptr) return;
+  if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+  ShowWindow(hwnd, SW_SHOW);
+  // O Windows só deixa roubar o foco em certas condições; ficar por cima um
+  // instante garante que a janela apareça.
+  if (!flutuando_) {
+    SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+    SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+  }
+  SetForegroundWindow(hwnd);
+  FLASHWINFO piscar = {sizeof(FLASHWINFO), hwnd, FLASHW_TRAY | FLASHW_TIMERNOFG,
+                       5, 0};
+  FlashWindowEx(&piscar);
+}
+
 void FlutterWindow::OnDestroy() {
+  janela_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }

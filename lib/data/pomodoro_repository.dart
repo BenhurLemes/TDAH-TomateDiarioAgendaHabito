@@ -30,6 +30,8 @@ class PomodoroSettings {
     this.shortBreakMinutes = 5,
     this.longBreakMinutes = 15,
     this.blocksBeforeLongBreak = 4,
+    this.alarm = true,
+    this.autoFloat = false,
   });
 
   final int focusMinutes;
@@ -38,6 +40,14 @@ class PomodoroSettings {
 
   /// Quantos blocos de foco (de qualquer task) até a pausa longa.
   final int blocksBeforeLongBreak;
+
+  /// O fim do foco e da pausa toca como alarme de celular: som em repetição
+  /// até tocar em "Desativar".
+  final bool alarm;
+
+  /// Ao sair do app com o pomodoro correndo, o cronômetro fica numa janela
+  /// flutuante (picture-in-picture, só no Android).
+  final bool autoFloat;
 
   Duration durationOf(PomodoroPhase phase) => Duration(
     minutes: switch (phase) {
@@ -53,11 +63,15 @@ class PomodoroSettings {
     int? shortBreakMinutes,
     int? longBreakMinutes,
     int? blocksBeforeLongBreak,
+    bool? alarm,
+    bool? autoFloat,
   }) => PomodoroSettings(
     focusMinutes: focusMinutes ?? this.focusMinutes,
     shortBreakMinutes: shortBreakMinutes ?? this.shortBreakMinutes,
     longBreakMinutes: longBreakMinutes ?? this.longBreakMinutes,
     blocksBeforeLongBreak: blocksBeforeLongBreak ?? this.blocksBeforeLongBreak,
+    alarm: alarm ?? this.alarm,
+    autoFloat: autoFloat ?? this.autoFloat,
   );
 
   Map<String, Object?> toJson() => {
@@ -65,6 +79,8 @@ class PomodoroSettings {
     'pausaCurta': shortBreakMinutes,
     'pausaLonga': longBreakMinutes,
     'blocos': blocksBeforeLongBreak,
+    'alarme': alarm,
+    'flutuarAoSair': autoFloat,
   };
 
   factory PomodoroSettings.fromJson(Map<String, Object?> j) {
@@ -75,6 +91,8 @@ class PomodoroSettings {
       shortBreakMinutes: read('pausaCurta', d.shortBreakMinutes),
       longBreakMinutes: read('pausaLonga', d.longBreakMinutes),
       blocksBeforeLongBreak: read('blocos', d.blocksBeforeLongBreak),
+      alarm: (j['alarme'] as bool?) ?? d.alarm,
+      autoFloat: (j['flutuarAoSair'] as bool?) ?? d.autoFloat,
     );
   }
 
@@ -84,7 +102,9 @@ class PomodoroSettings {
       other.focusMinutes == focusMinutes &&
       other.shortBreakMinutes == shortBreakMinutes &&
       other.longBreakMinutes == longBreakMinutes &&
-      other.blocksBeforeLongBreak == blocksBeforeLongBreak;
+      other.blocksBeforeLongBreak == blocksBeforeLongBreak &&
+      other.alarm == alarm &&
+      other.autoFloat == autoFloat;
 
   @override
   int get hashCode => Object.hash(
@@ -92,6 +112,8 @@ class PomodoroSettings {
     shortBreakMinutes,
     longBreakMinutes,
     blocksBeforeLongBreak,
+    alarm,
+    autoFloat,
   );
 }
 

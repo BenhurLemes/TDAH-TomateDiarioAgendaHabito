@@ -6,7 +6,9 @@ import 'data/tag_repository.dart';
 import 'features/appearance/appearance_controller.dart';
 import 'features/home/home_shell.dart';
 import 'features/notifications/notification_controller.dart';
+import 'features/pomodoro/floating_window.dart';
 import 'features/pomodoro/pomodoro_controller.dart';
+import 'features/pomodoro/pomodoro_layer.dart';
 import 'features/pomodoro/pomodoro_scope.dart';
 import 'features/sync/sync_controller.dart';
 import 'features/tags/tag_scope.dart';
@@ -24,7 +26,11 @@ class TdahApp extends StatelessWidget {
     this.appearance,
     this.notifications,
     this.updates,
+    this.floating,
   });
+
+  /// Janela flutuante do cronômetro. Fica de fora nos testes.
+  final FloatingWindow? floating;
 
   /// Cor base escolhida nos Ajustes. Sem ele (testes), o azul padrão.
   final AppearanceController? appearance;
@@ -78,6 +84,11 @@ class TdahApp extends StatelessWidget {
           locale: const Locale('pt', 'BR'),
           supportedLocales: const [Locale('pt', 'BR')],
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          builder: (context, child) => PomodoroLayer(
+            controller: pomodoro,
+            window: floating,
+            child: child ?? const SizedBox.shrink(),
+          ),
           home: HomeShell(
             agenda: agenda,
             diary: diary,
@@ -85,6 +96,7 @@ class TdahApp extends StatelessWidget {
             pomodoro: pomodoro,
             notifications: notifications,
             updates: updates,
+            floating: floating,
           ),
         ),
       ),

@@ -11,6 +11,8 @@ import 'package:tdah_app/data/pomodoro_repository.dart';
 import 'package:tdah_app/data/sync_repository.dart';
 import 'package:tdah_app/data/tag_repository.dart';
 import 'package:tdah_app/data/task_repository.dart';
+import 'package:flutter/services.dart';
+import 'package:tdah_app/features/pomodoro/floating_window.dart';
 import 'package:tdah_app/features/pomodoro/pomodoro_controller.dart';
 import 'package:tdah_app/features/sync/sync_controller.dart';
 
@@ -69,7 +71,14 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await tester.runAsync(pomodoro.flush);
     await settle(tester);
-    expect(find.text('Bloco feito! Hora de uma pausa curta.'), findsOneWidget);
+    // Toca como alarme: tela cheia até desativar.
+    expect(pomodoro.ringing, PomodoroPhase.foco);
+    expect(find.text('Foco terminou!'), findsOneWidget);
+    expect(find.text('Pausa curta de 5 min começou.'), findsOneWidget);
+    await tester.tap(find.text('Desativar'));
+    await settle(tester);
+    expect(pomodoro.ringing, isNull);
+    expect(find.text('Foco terminou!'), findsNothing);
     expect(find.text('Pausa curta'), findsOneWidget);
     expect(find.text('1 de 2 blocos estimados'), findsOneWidget);
     await tester.runAsync(() async {
@@ -94,6 +103,89 @@ void main() {
     await tester.runAsync(pomodoro.flush);
     await tester.pumpWidget(const SizedBox());
     pomodoro.dispose();
+    await db.close();
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('sem alarme: só o recado; janela flutuante mostra o relógio', (
+    tester,
+  ) async {
+    final db = AppDatabase(
+      DatabaseConnection(
+        NativeDatabase.memory(),
+        closeStreamsSynchronously: true,
+      ),
+    );
+    var now = DateTime(2026, 12, 1, 9);
+    final tasks = TaskRepository(db);
+    final pomodoro = PomodoroController(
+      PomodoroRepository(db, tasks),
+      clock: () => now,
+    );
+    await tester.runAsync(
+      () => pomodoro.saveSettings(const PomodoroSettings(alarm: false)),
+    );
+    // Lado nativo de mentira: guarda os pedidos.
+    const channel = MethodChannel('tdah/janela-teste');
+    final calls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      calls.add(call);
+      return true;
+    });
+    final floating = FloatingWindow(
+      channel: channel,
+      android: false,
+      desktop: true,
+    );
+
+    await tester.pumpWidget(
+      TdahApp(
+        agenda: AgendaRepository(db, tasks),
+        diary: DiaryRepository(db),
+        tags: TagRepository(db),
+        sync: SyncController(SyncRepository(db, deviceName: 'teste')),
+        pomodoro: pomodoro,
+        floating: floating,
+      ),
+    );
+    await settle(tester);
+
+    pomodoro.startFocus();
+    await settle(tester);
+    now = now.add(const Duration(minutes: 25));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.runAsync(pomodoro.flush);
+    await settle(tester);
+    expect(pomodoro.ringing, isNull);
+    expect(find.text('Foco terminou!'), findsNothing);
+    expect(find.text('Bloco feito! Hora de uma pausa curta.'), findsOneWidget);
+
+    // Fixa o cronômetro: só ele aparece, com os botões.
+    await floating.enter();
+    await settle(tester);
+    expect(calls.last.method, 'flutuar');
+    expect(calls.last.arguments, true);
+    expect(find.text('05:00'), findsOneWidget);
+    expect(find.byTooltip('Pausar'), findsOneWidget);
+    expect(find.text('Tasks'), findsNothing);
+    await tester.tap(find.byTooltip('Pausar'));
+    await settle(tester);
+    expect(pomodoro.isPaused, isTrue);
+    expect(find.text('Pausa curta (pausado)'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Voltar ao app'));
+    await settle(tester);
+    expect(calls.last.arguments, false);
+    expect(floating.isFloating, isFalse);
+    expect(find.text('Tasks'), findsWidgets);
+
+    pomodoro.stop();
+    await tester.runAsync(pomodoro.flush);
+    await tester.pumpWidget(const SizedBox());
+    pomodoro.dispose();
+    floating.dispose();
     await db.close();
     await tester.pump(const Duration(seconds: 5));
   });

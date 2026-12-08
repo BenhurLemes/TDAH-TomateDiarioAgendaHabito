@@ -14,6 +14,10 @@ enum ReminderChannel {
 
   /// Fim de foco e de pausa do pomodoro.
   pomodoro,
+
+  /// Fim de foco e de pausa do pomodoro tocando como alarme (som em
+  /// repetição e tela cheia até desativar).
+  alarme,
 }
 
 /// Um aviso a mostrar no sistema numa certa hora.
@@ -364,6 +368,9 @@ class ReminderRepository {
     String? taskTitle,
   }) {
     if (endsAt == null || phase == PomodoroPhase.parado) return const [];
+    final channel = settings.alarm
+        ? ReminderChannel.alarme
+        : ReminderChannel.pomodoro;
     const breakOver = 'Pausa acabou';
     const breakBody = 'Bora para o próximo bloco? Abra o app para começar.';
     if (phase.isBreak) {
@@ -373,7 +380,7 @@ class ReminderRepository {
           at: endsAt,
           title: breakOver,
           body: breakBody,
-          channel: ReminderChannel.pomodoro,
+          channel: channel,
         ),
       ];
     }
@@ -390,14 +397,14 @@ class ReminderRepository {
         body:
             'Terminou o foco$what. ${next.label} de '
             '${_minutes(pause.inMinutes)} começou.',
-        channel: ReminderChannel.pomodoro,
+        channel: channel,
       ),
       PlannedReminder(
         id: pomodoroBreakEndId,
         at: endsAt.add(pause),
         title: breakOver,
         body: breakBody,
-        channel: ReminderChannel.pomodoro,
+        channel: channel,
       ),
     ];
   }

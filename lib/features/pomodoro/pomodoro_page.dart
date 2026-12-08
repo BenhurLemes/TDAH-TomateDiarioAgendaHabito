@@ -5,6 +5,7 @@ import '../../data/pomodoro_repository.dart';
 import '../../data/task_repository.dart';
 import '../../ui/app_theme.dart';
 import '../../ui/widgets.dart';
+import 'floating_window.dart';
 import 'pomodoro_controller.dart';
 
 /// "12:05" a partir de uma duração (arredonda para cima: 0,4 s mostra 0:01).
@@ -17,9 +18,12 @@ String formatClock(Duration d) {
 
 /// Tela do pomodoro: temporizador de foco ligado a uma task e as pausas.
 class PomodoroPage extends StatelessWidget {
-  const PomodoroPage({super.key, required this.controller});
+  const PomodoroPage({super.key, required this.controller, this.floating});
 
   final PomodoroController controller;
+
+  /// Janela flutuante (fixar o cronômetro por cima dos outros apps).
+  final FloatingWindow? floating;
 
   @override
   Widget build(BuildContext context) {
@@ -27,10 +31,20 @@ class PomodoroPage extends StatelessWidget {
       appBar: AppBar(
         title: const Text('Foco'),
         actions: [
+          if (floating case final f? when f.supported)
+            IconButton(
+              tooltip: 'Janela flutuante (cronômetro por cima de tudo)',
+              icon: const Icon(Icons.picture_in_picture_alt),
+              onPressed: f.enter,
+            ),
           IconButton(
             tooltip: 'Tempos do pomodoro',
             icon: const Icon(Icons.tune),
-            onPressed: () => showPomodoroSettings(context, controller),
+            onPressed: () => showPomodoroSettings(
+              context,
+              controller,
+              pipAvailable: floating?.isAndroid ?? false,
+            ),
           ),
         ],
       ),
@@ -459,19 +473,26 @@ Future<Task?> showTaskPicker(
 /// Ajustes dos tempos: foco, pausas e quantos blocos até a pausa longa.
 Future<void> showPomodoroSettings(
   BuildContext context,
-  PomodoroController controller,
-) async {
+  PomodoroController controller, {
+  bool pipAvailable = false,
+}) async {
   final result = await showDialog<PomodoroSettings>(
     context: context,
-    builder: (context) => _SettingsDialog(initial: controller.settings),
+    builder: (context) => _SettingsDialog(
+      initial: controller.settings,
+      pipAvailable: pipAvailable,
+    ),
   );
   if (result != null) await controller.saveSettings(result);
 }
 
 class _SettingsDialog extends StatefulWidget {
-  const _SettingsDialog({required this.initial});
+  const _SettingsDialog({required this.initial, this.pipAvailable = false});
 
   final PomodoroSettings initial;
+
+  /// Mostra a opção de entrar sozinho na janela flutuante (Android).
+  final bool pipAvailable;
 
   @override
   State<_SettingsDialog> createState() => _SettingsDialogState();
@@ -484,51 +505,83 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const Text('Tempos do pomodoro'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _Stepper(
-            label: 'Foco',
-            unit: 'min',
-            value: _s.focusMinutes,
-            min: 5,
-            max: 90,
-            step: 5,
-            onChanged: (v) => setState(() => _s = _s.copyWith(focusMinutes: v)),
-          ),
-          _Stepper(
-            label: 'Pausa curta',
-            unit: 'min',
-            value: _s.shortBreakMinutes,
-            min: 1,
-            max: 30,
-            onChanged: (v) =>
-                setState(() => _s = _s.copyWith(shortBreakMinutes: v)),
-          ),
-          _Stepper(
-            label: 'Pausa longa',
-            unit: 'min',
-            value: _s.longBreakMinutes,
-            min: 5,
-            max: 60,
-            step: 5,
-            onChanged: (v) =>
-                setState(() => _s = _s.copyWith(longBreakMinutes: v)),
-          ),
-          _Stepper(
-            label: 'Pausa longa a cada',
-            unit: 'blocos',
-            value: _s.blocksBeforeLongBreak,
-            min: 2,
-            max: 8,
-            onChanged: (v) =>
-                setState(() => _s = _s.copyWith(blocksBeforeLongBreak: v)),
-          ),
-        ],
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _Stepper(
+              label: 'Foco',
+              unit: 'min',
+              value: _s.focusMinutes,
+              min: 5,
+              max: 90,
+              step: 5,
+              onChanged: (v) =>
+                  setState(() => _s = _s.copyWith(focusMinutes: v)),
+            ),
+            _Stepper(
+              label: 'Pausa curta',
+              unit: 'min',
+              value: _s.shortBreakMinutes,
+              min: 1,
+              max: 30,
+              onChanged: (v) =>
+                  setState(() => _s = _s.copyWith(shortBreakMinutes: v)),
+            ),
+            _Stepper(
+              label: 'Pausa longa',
+              unit: 'min',
+              value: _s.longBreakMinutes,
+              min: 5,
+              max: 60,
+              step: 5,
+              onChanged: (v) =>
+                  setState(() => _s = _s.copyWith(longBreakMinutes: v)),
+            ),
+            _Stepper(
+              label: 'Pausa longa a cada',
+              unit: 'blocos',
+              value: _s.blocksBeforeLongBreak,
+              min: 2,
+              max: 8,
+              onChanged: (v) =>
+                  setState(() => _s = _s.copyWith(blocksBeforeLongBreak: v)),
+            ),
+            const Divider(),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Tocar como alarme'),
+              subtitle: const Text(
+                'No fim do foco e da pausa, o som repete até você tocar em '
+                'Desativar.',
+              ),
+              value: _s.alarm,
+              onChanged: (v) => setState(() => _s = _s.copyWith(alarm: v)),
+            ),
+            if (widget.pipAvailable)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Janela flutuante ao sair do app'),
+                subtitle: const Text(
+                  'Com o pomodoro contando, o cronômetro fica numa janelinha '
+                  'por cima dos outros apps.',
+                ),
+                value: _s.autoFloat,
+                onChanged: (v) =>
+                    setState(() => _s = _s.copyWith(autoFloat: v)),
+              ),
+          ],
+        ),
       ),
       actions: [
         TextButton(
-          onPressed: () => setState(() => _s = const PomodoroSettings()),
+          // Volta os tempos ao padrão; alarme e janela ficam como estão.
+          onPressed: () => setState(
+            () => _s = const PomodoroSettings().copyWith(
+              alarm: _s.alarm,
+              autoFloat: _s.autoFloat,
+            ),
+          ),
           child: const Text('Padrão'),
         ),
         TextButton(
