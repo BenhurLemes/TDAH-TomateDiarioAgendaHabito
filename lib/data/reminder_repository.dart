@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'agenda_repository.dart';
 import 'database.dart';
 import 'pomodoro_repository.dart';
+import 'tone_repository.dart';
 
 /// Canal do aviso (no Android vira um canal que dá para silenciar à parte).
 enum ReminderChannel {
@@ -16,13 +17,10 @@ enum ReminderChannel {
   pomodoro,
 
   /// Fim de foco e de pausa do pomodoro tocando como alarme (som em
-  /// repetição e tela cheia até desativar), com o som de alarme do sistema.
-  alarme,
+  /// repetição e tela cheia até desativar).
+  alarme;
 
-  /// Igual a [alarme], mas com o toque próprio do app.
-  alarmeToque;
-
-  bool get isAlarm => this == alarme || this == alarmeToque;
+  bool get isAlarm => this == alarme;
 }
 
 /// Um aviso a mostrar no sistema numa certa hora.
@@ -33,6 +31,7 @@ class PlannedReminder {
     required this.title,
     required this.body,
     required this.channel,
+    this.tone,
   });
 
   /// Número do aviso no sistema. Para a mesma ocorrência é sempre o mesmo,
@@ -43,6 +42,9 @@ class PlannedReminder {
   final String body;
   final ReminderChannel channel;
 
+  /// Toque da galeria. `null` (ou o som do sistema) = som padrão do canal.
+  final Tone? tone;
+
   @override
   bool operator ==(Object other) =>
       other is PlannedReminder &&
@@ -50,10 +52,11 @@ class PlannedReminder {
       other.at == at &&
       other.title == title &&
       other.body == body &&
-      other.channel == channel;
+      other.channel == channel &&
+      other.tone == tone;
 
   @override
-  int get hashCode => Object.hash(id, at, title, body, channel);
+  int get hashCode => Object.hash(id, at, title, body, channel, tone);
 
   @override
   String toString() => 'PlannedReminder($id, $at, $title, $body)';
@@ -276,7 +279,12 @@ class ReminderRepository {
 
   /// Avisos de tasks e compromissos dos próximos [horizonDays] dias, em
   /// ordem de horário.
-  Future<List<PlannedReminder>> planAgenda(ReminderSettings s) async {
+  /// [taskTone] e [eventTone]: toques da galeria (`null` = som do sistema).
+  Future<List<PlannedReminder>> planAgenda(
+    ReminderSettings s, {
+    Tone? taskTone,
+    Tone? eventTone,
+  }) async {
     if (!s.tasks && !s.events) return const [];
     final now = _clock();
     final from = dayOf(now);
@@ -286,7 +294,7 @@ class ReminderRepository {
     final out = <PlannedReminder>[];
     for (final items in byDay.values) {
       for (final item in items) {
-        final r = _reminderFor(item, s);
+        final r = _reminderFor(item, s, taskTone, eventTone);
         if (r != null && r.at.isAfter(now)) out.add(r);
       }
     }
@@ -294,7 +302,12 @@ class ReminderRepository {
     return out.length > maxReminders ? out.sublist(0, maxReminders) : out;
   }
 
-  PlannedReminder? _reminderFor(AgendaItem item, ReminderSettings s) {
+  PlannedReminder? _reminderFor(
+    AgendaItem item,
+    ReminderSettings s,
+    Tone? taskTone,
+    Tone? eventTone,
+  ) {
     final DateTime at;
     final String body;
     final String key;
@@ -367,6 +380,7 @@ class ReminderRepository {
       title: item.title,
       body: body,
       channel: ReminderChannel.lembretes,
+      tone: item is EventOccurrence ? eventTone : taskTone,
     );
   }
 
@@ -412,13 +426,12 @@ class ReminderRepository {
     required PomodoroSettings settings,
     required int blocksInCycle,
     String? taskTitle,
+    Tone? tone,
   }) {
     if (endsAt == null || phase == PomodoroPhase.parado) return const [];
-    final channel = !settings.alarm
-        ? ReminderChannel.pomodoro
-        : settings.appTone
-        ? ReminderChannel.alarmeToque
-        : ReminderChannel.alarme;
+    final channel = settings.alarm
+        ? ReminderChannel.alarme
+        : ReminderChannel.pomodoro;
     const breakOver = 'Pausa acabou';
     const breakBody = 'Bora para o próximo bloco? Abra o app para começar.';
     if (phase.isBreak) {
@@ -429,6 +442,7 @@ class ReminderRepository {
           title: breakOver,
           body: breakBody,
           channel: channel,
+          tone: tone,
         ),
       ];
     }
@@ -446,6 +460,7 @@ class ReminderRepository {
             'Terminou o foco$what. ${next.label} de '
             '${_minutes(pause.inMinutes)} começou.',
         channel: channel,
+        tone: tone,
       ),
       PlannedReminder(
         id: pomodoroBreakEndId,
@@ -453,6 +468,7 @@ class ReminderRepository {
         title: breakOver,
         body: breakBody,
         channel: channel,
+        tone: tone,
       ),
     ];
   }

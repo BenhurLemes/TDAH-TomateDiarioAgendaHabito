@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart' show AppLifecycleListener;
 
 import '../../data/reminder_repository.dart';
 import '../pomodoro/pomodoro_controller.dart';
+import '../tones/tone_controller.dart';
 import '../tray/autostart.dart';
 import 'system_notifier.dart';
 
@@ -26,6 +27,7 @@ class NotificationController extends ChangeNotifier {
     this.repo,
     this.notifier, {
     this.pomodoro,
+    this.tones,
     this.autostart,
     this.trayActive = false,
     DateTime Function()? clock,
@@ -35,6 +37,10 @@ class NotificationController extends ChangeNotifier {
   final ReminderRepository repo;
   final Notifier notifier;
   final PomodoroController? pomodoro;
+
+  /// Galeria de toques: qual som cada aviso toca. Sem ela (testes), o
+  /// pomodoro usa o jazz do app e os lembretes o som do sistema.
+  final ToneController? tones;
 
   /// Abrir com o computador (só no Linux, onde o app precisa estar rodando
   /// para avisar).
@@ -97,6 +103,7 @@ class NotificationController extends ChangeNotifier {
       _schedule();
     });
     pomodoro?.addListener(_onPomodoro);
+    tones?.addListener(_schedule);
     _hourly = Timer.periodic(const Duration(hours: 1), (_) => _schedule());
     if (watchLifecycle) {
       _lifecycle = AppLifecycleListener(onResume: _onResume);
@@ -181,7 +188,11 @@ class NotificationController extends ChangeNotifier {
   Future<void> _replan() async {
     if (_disposed) return;
     try {
-      _agenda = await repo.planAgenda(_settings);
+      _agenda = await repo.planAgenda(
+        _settings,
+        taskTone: tones?.toneFor(TonePurpose.tasks),
+        eventTone: tones?.toneFor(TonePurpose.eventos),
+      );
     } on Object {
       // Banco fechando etc.: tenta de novo na próxima mudança.
       return;
@@ -217,6 +228,7 @@ class NotificationController extends ChangeNotifier {
           settings: p.timing,
           blocksInCycle: p.blocksInCycle,
           taskTitle: title,
+          tone: tones?.toneFor(TonePurpose.pomodoro) ?? jazzTone,
         );
       }
       if (_settings.pomodoroTimer) {
@@ -272,6 +284,7 @@ class NotificationController extends ChangeNotifier {
     if (_timer != null) unawaited(notifier.showTimer(null));
     _changesSub?.cancel();
     pomodoro?.removeListener(_onPomodoro);
+    tones?.removeListener(_schedule);
     _lifecycle?.dispose();
     _debounceTimer?.cancel();
     _hourly?.cancel();

@@ -5,6 +5,8 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../tones/tone_controller.dart';
+import '../tones/tone_gallery_page.dart';
 import '../appearance/appearance_controller.dart';
 import '../appearance/color_page.dart';
 import '../notifications/notification_controller.dart';
@@ -74,7 +76,10 @@ class _Body extends StatelessWidget {
         const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.xl),
       ),
       children: [
-        if (tags != null || notifications != null || appearance != null)
+        if (tags != null ||
+            notifications != null ||
+            appearance != null ||
+            ToneScope.of(context) != null)
           const SectionLabel('Geral'),
         if (appearance != null) ...[
           Card(
@@ -104,6 +109,22 @@ class _Body extends StatelessWidget {
               onTap: () => Navigator.of(
                 context,
               ).push(MaterialPageRoute(builder: (_) => TagsPage(repo: tags))),
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
+        if (ToneScope.of(context) case final tones?) ...[
+          Card(
+            margin: EdgeInsets.zero,
+            child: ListTile(
+              leading: const Icon(Icons.music_note_outlined),
+              title: const Text('Toques'),
+              subtitle: Text(
+                'Galeria de sons do alarme e dos avisos · pomodoro: '
+                '${tones.toneFor(TonePurpose.pomodoro).name}',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => openToneGallery(context, tones),
             ),
           ),
           const SizedBox(height: 8),

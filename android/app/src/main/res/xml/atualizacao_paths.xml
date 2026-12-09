@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Atualização: o APK baixado fica em cache/atualizacao/.
-     Quadros: os anexos dos cartões ficam em files/anexos/ (abrir com outro app). -->
+     Quadros: os anexos dos cartões ficam em files/anexos/ (abrir com outro app).
+     Toques: sons da galeria em files/toques/ (avisos no Android 9 ou antes). -->
 <paths>
     <cache-path name="atualizacao" path="atualizacao/" />
     <files-path name="anexos" path="anexos/" />
+    <files-path name="toques" path="toques/" />
 </paths>
