@@ -13,9 +13,16 @@ import 'notification_controller_test.dart' show FakeNotifier;
 /// Som de mentira: só marca se está tocando.
 class FakeSound extends AlarmSound {
   var playing = false;
+  bool? appTone;
 
   @override
-  void start() => playing = true;
+  bool get isPlaying => playing;
+
+  @override
+  void start({bool appTone = true}) {
+    playing = true;
+    this.appTone = appTone;
+  }
 
   @override
   void stop() => playing = false;
@@ -106,7 +113,18 @@ void main() {
       settings: const PomodoroSettings(),
       blocksInCycle: 0,
     );
-    expect(list.map((r) => r.channel).toSet(), {ReminderChannel.alarme});
+    // Padrão: toque do app.
+    expect(list.map((r) => r.channel).toSet(), {ReminderChannel.alarmeToque});
+    final system = ReminderRepository.planPomodoro(
+      phase: PomodoroPhase.foco,
+      endsAt: DateTime(2026, 12, 1, 9, 25),
+      settings: const PomodoroSettings(appTone: false),
+      blocksInCycle: 0,
+    );
+    expect(system.map((r) => r.channel).toSet(), {ReminderChannel.alarme});
+    expect(ReminderChannel.alarme.isAlarm, isTrue);
+    expect(ReminderChannel.alarmeToque.isAlarm, isTrue);
+    expect(ReminderChannel.pomodoro.isAlarm, isFalse);
     final off = ReminderRepository.planPomodoro(
       phase: PomodoroPhase.foco,
       endsAt: DateTime(2026, 12, 1, 9, 25),
@@ -114,5 +132,35 @@ void main() {
       blocksInCycle: 0,
     );
     expect(off.map((r) => r.channel).toSet(), {ReminderChannel.pomodoro});
+  });
+
+  test('toque do app: padrão ligado, salva e lê de volta', () {
+    expect(const PomodoroSettings().appTone, isTrue);
+    const off = PomodoroSettings(appTone: false);
+    expect(PomodoroSettings.fromJson(off.toJson()), off);
+    // Ajustes salvos antes do toque existir: fica com o toque do app.
+    expect(PomodoroSettings.fromJson({'alarme': true}).appTone, isTrue);
+  });
+
+  test('alarme passa ao som se é o toque do app ou o do sistema', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    var now = DateTime(2026, 12, 1, 9);
+    final tasks = TaskRepository(db, clock: () => now);
+    final repo = PomodoroRepository(db, tasks);
+    await repo.saveSettings(const PomodoroSettings(appTone: false));
+    final pomodoro = PomodoroController(repo, clock: () => now);
+    await pomodoro.load();
+    final sound = FakeSound();
+    final alarm = PomodoroAlarm(pomodoro, sound: sound, clock: () => now)
+      ..start(watchLifecycle: false);
+    pomodoro.startFocus();
+    now = now.add(const Duration(minutes: 25));
+    pomodoro.tick();
+    expect(sound.appTone, isFalse);
+    pomodoro.stop();
+    alarm.dispose();
+    await pomodoro.flush();
+    pomodoro.dispose();
+    await db.close();
   });
 }

@@ -16,8 +16,13 @@ enum ReminderChannel {
   pomodoro,
 
   /// Fim de foco e de pausa do pomodoro tocando como alarme (som em
-  /// repetição e tela cheia até desativar).
+  /// repetição e tela cheia até desativar), com o som de alarme do sistema.
   alarme,
+
+  /// Igual a [alarme], mas com o toque próprio do app.
+  alarmeToque;
+
+  bool get isAlarm => this == alarme || this == alarmeToque;
 }
 
 /// Um aviso a mostrar no sistema numa certa hora.
@@ -409,9 +414,11 @@ class ReminderRepository {
     String? taskTitle,
   }) {
     if (endsAt == null || phase == PomodoroPhase.parado) return const [];
-    final channel = settings.alarm
-        ? ReminderChannel.alarme
-        : ReminderChannel.pomodoro;
+    final channel = !settings.alarm
+        ? ReminderChannel.pomodoro
+        : settings.appTone
+        ? ReminderChannel.alarmeToque
+        : ReminderChannel.alarme;
     const breakOver = 'Pausa acabou';
     const breakBody = 'Bora para o próximo bloco? Abra o app para começar.';
     if (phase.isBreak) {
