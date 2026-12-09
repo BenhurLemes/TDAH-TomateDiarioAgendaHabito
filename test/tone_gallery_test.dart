@@ -199,12 +199,12 @@ void main() {
       dueHasTime: true,
     );
     await settle();
-    expect(notifier.current.single.tone, systemTone);
+    expect(notifier.current.map((r) => r.tone), [systemTone, systemTone]);
 
     // Trocar o toque reagenda sozinho.
     await tones.choose(TonePurpose.tasks, grooveTone);
     await settle();
-    expect(notifier.current.single.tone, grooveTone);
+    expect(notifier.current.map((r) => r.tone), [grooveTone, grooveTone]);
 
     await tones.choose(TonePurpose.pomodoro, systemTone);
     pomodoro.startFocus();
