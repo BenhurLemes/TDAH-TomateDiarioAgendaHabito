@@ -341,17 +341,17 @@ class _WindowsPlayer {
 /// Ouvir o toque do app nos ajustes, sem esperar o pomodoro acabar.
 class TonePreview {
   TonePreview({AlarmSound? sound})
-    : _sound = sound ?? AlarmSound(maxRinging: const Duration(seconds: 20));
+    : _sound = sound ?? AlarmSound(maxRinging: const Duration(seconds: 30));
 
   static const _android = MethodChannel('tdah/som');
 
   final AlarmSound _sound;
   Timer? _auto;
 
-  /// Toca uma vez (uns 15 s); [onDone] avisa quando acabou sozinho.
+  /// Toca uma vez (uns 25 s); [onDone] avisa quando acabou sozinho.
   Future<void> play({void Function()? onDone}) async {
     await stop();
-    _auto = Timer(const Duration(seconds: 16), () {
+    _auto = Timer(const Duration(seconds: 25), () {
       unawaited(stop());
       onDone?.call();
     });
