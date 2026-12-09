@@ -12,6 +12,7 @@ import 'features/pomodoro/pomodoro_layer.dart';
 import 'features/pomodoro/pomodoro_scope.dart';
 import 'features/sync/sync_controller.dart';
 import 'features/tags/tag_scope.dart';
+import 'features/tones/tone_controller.dart';
 import 'features/update/update_controller.dart';
 import 'ui/app_theme.dart';
 
@@ -23,6 +24,7 @@ class TdahApp extends StatelessWidget {
     required this.tags,
     required this.sync,
     required this.pomodoro,
+    this.tones,
     this.appearance,
     this.notifications,
     this.updates,
@@ -50,6 +52,10 @@ class TdahApp extends StatelessWidget {
   /// Temporizador do pomodoro (fica disponível pelo [PomodoroScope]).
   final PomodoroController pomodoro;
 
+  /// Galeria de toques (fica disponível pelo [ToneScope]). Fica de fora
+  /// nos testes.
+  final ToneController? tones;
+
   /// Avisos do sistema (tasks, agenda e pomodoro). Fica de fora nos testes.
   final NotificationController? notifications;
 
@@ -71,7 +77,8 @@ class TdahApp extends StatelessWidget {
 
   /// Sempre escuro: por padrão azul entre o azul e o preto, sem branco puro.
   Widget _build(ThemeData theme) {
-    return PomodoroScope(
+    final t = tones;
+    final app = PomodoroScope(
       controller: pomodoro,
       child: TagScope(
         repo: tags,
@@ -101,5 +108,6 @@ class TdahApp extends StatelessWidget {
         ),
       ),
     );
+    return t == null ? app : ToneScope(controller: t, child: app);
   }
 }

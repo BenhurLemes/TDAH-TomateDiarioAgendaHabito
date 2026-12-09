@@ -2,4 +2,4 @@
 <!-- O ícone dos avisos e o toque do alarme são pedidos pelo nome no código
      Dart; não deixar o build de release removê-los como "não usados". -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@drawable/ic_notificacao,@raw/toque_tdah" />
+    tools:keep="@drawable/ic_notificacao,@raw/toque_tdah,@raw/toque_groove" />

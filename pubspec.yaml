@@ -73,9 +73,11 @@ flutter:
 
   assets:
     - assets/icon/icone.png
-    # Toque do alarme (Windows e Linux tocam pelo app; Android usa a cópia
-    # em android/app/src/main/res/raw). Gerado por tool/toque_alarme.py.
+    # Toques do app (Windows e Linux tocam pelo app; Android usa a cópia
+    # em android/app/src/main/res/raw). toque_tdah (jazz calmo) sai de
+    # tool/toque_alarme.py; toque_groove é a 1ª versão (commit d1ed83b).
     - assets/som/toque_tdah.wav
+    - assets/som/toque_groove.wav
 
   # To add assets to your application, add an assets section, like this:
   # assets:

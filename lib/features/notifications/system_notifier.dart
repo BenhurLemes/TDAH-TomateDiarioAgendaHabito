@@ -6,6 +6,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 
 import '../../data/reminder_repository.dart';
+import '../../data/tone_repository.dart';
 
 /// Situação das permissões de aviso neste aparelho.
 enum NotifierStatus {
@@ -91,6 +92,11 @@ class SystemNotifier implements Notifier {
   /// Desativaram o alarme pelo próprio aviso (Windows e Linux; no Android
   /// o botão fecha o aviso sem passar pelo app).
   void Function()? onAlarmDismissed;
+
+  /// Linux: toca uma vez o toque da galeria de um lembrete (lá o aviso só
+  /// tem o som do sistema). O alarme do pomodoro quem toca é o
+  /// `PomodoroAlarm`.
+  void Function(Tone tone)? playTone;
   final _plugin = FlutterLocalNotificationsPlugin();
 
   /// O que já foi entregue ao sistema, por número. `null` até a primeira
@@ -253,7 +259,7 @@ class SystemNotifier implements Notifier {
       scheduledDate: tz.TZDateTime.from(r.at, tz.UTC),
       title: r.title,
       body: r.body,
-      notificationDetails: _details(r.channel),
+      notificationDetails: _details(r),
       payload: _payload(r),
       androidScheduleMode: _exact
           ? AndroidScheduleMode.exactAllowWhileIdle
@@ -268,10 +274,16 @@ class SystemNotifier implements Notifier {
       id: r.id,
       title: r.title,
       body: r.body,
-      notificationDetails: _details(r.channel),
+      notificationDetails: _details(r),
       payload: _payload(r),
     );
+    final tone = r.tone;
+    if (Platform.isLinux && !r.channel.isAlarm && _hasOwnSound(tone)) {
+      playTone?.call(tone!);
+    }
   }
+
+  static bool _hasOwnSound(Tone? t) => t != null && !t.isSystem;
 
   /// O Android lê isto para abrir o app por cima da tela de bloqueio só
   /// quando é o alarme (`MainActivity`).
@@ -374,103 +386,131 @@ class SystemNotifier implements Notifier {
     WindowsAction(content: 'Dispensar', arguments: _dismissAction),
   ];
 
-  static NotificationDetails _details(ReminderChannel channel) =>
-      switch (channel) {
-        ReminderChannel.lembretes => NotificationDetails(
-          android: const AndroidNotificationDetails(
-            'lembretes',
-            'Tasks e agenda',
-            channelDescription: 'Lembretes de tasks e compromissos',
-            importance: Importance.high,
-            priority: Priority.high,
-            category: AndroidNotificationCategory.reminder,
-          ),
-          windows: WindowsNotificationDetails(
-            scenario: WindowsNotificationScenario.reminder,
-            actions: _windowsButtons,
-            audio: WindowsNotificationAudio.preset(
-              sound: WindowsNotificationSound.reminder,
-            ),
+  /// Android: canal do aviso. O som de um canal não muda depois de criado,
+  /// por isso cada toque da galeria tem o seu canal (`<base>_<toque>`).
+  static String channelId(String base, Tone? tone) {
+    if (!_androidSound(tone)) return base;
+    // O jazz do alarme já tinha canal antes da galeria.
+    if (base == 'pomodoro_alarme' && tone!.id == jazzTone.id) {
+      return 'pomodoro_alarme_toque';
+    }
+    return '${base}_${tone!.id}';
+  }
+
+  /// O toque tem um som que o Android consegue tocar no aviso.
+  static bool _androidSound(Tone? t) =>
+      t != null && (t.asset != null || t.systemUri != null);
+
+  static AndroidNotificationSound? _soundOf(Tone? t) {
+    if (t == null) return null;
+    if (t.asset case final a?) return RawResourceAndroidNotificationSound(a);
+    if (t.systemUri case final u?) return UriAndroidNotificationSound(u);
+    return null;
+  }
+
+  static String _channelName(String base, Tone? tone) =>
+      _androidSound(tone) ? '$base (${tone!.name})' : base;
+
+  static NotificationDetails _details(PlannedReminder r) {
+    final tone = r.tone;
+    final own = _hasOwnSound(tone);
+    return switch (r.channel) {
+      ReminderChannel.lembretes => NotificationDetails(
+        android: AndroidNotificationDetails(
+          channelId('lembretes', tone),
+          _channelName('Tasks e agenda', tone),
+          channelDescription: 'Lembretes de tasks e compromissos',
+          importance: Importance.high,
+          priority: Priority.high,
+          category: AndroidNotificationCategory.reminder,
+          sound: _soundOf(tone),
+        ),
+        windows: WindowsNotificationDetails(
+          scenario: WindowsNotificationScenario.reminder,
+          actions: _windowsButtons,
+          audio: WindowsNotificationAudio.preset(
+            sound: WindowsNotificationSound.reminder,
           ),
         ),
-        ReminderChannel.pomodoro => NotificationDetails(
-          android: const AndroidNotificationDetails(
-            'pomodoro',
-            'Pomodoro',
-            channelDescription: 'Fim do foco e fim da pausa',
-            importance: Importance.high,
-            priority: Priority.high,
-            category: AndroidNotificationCategory.alarm,
-          ),
-          windows: const WindowsNotificationDetails(
-            scenario: WindowsNotificationScenario.reminder,
-            actions: _windowsButtons,
-          ),
+        // Linux: com toque da galeria, quem toca é o app ([playTone]).
+        linux: own ? const LinuxNotificationDetails(suppressSound: true) : null,
+      ),
+      ReminderChannel.pomodoro => NotificationDetails(
+        android: AndroidNotificationDetails(
+          channelId('pomodoro', tone),
+          _channelName('Pomodoro', tone),
+          channelDescription: 'Fim do foco e fim da pausa',
+          importance: Importance.high,
+          priority: Priority.high,
+          category: AndroidNotificationCategory.alarm,
+          sound: _soundOf(tone),
         ),
-        ReminderChannel.alarme => _alarm(appTone: false),
-        ReminderChannel.alarmeToque => _alarm(appTone: true),
-      };
+        windows: const WindowsNotificationDetails(
+          scenario: WindowsNotificationScenario.reminder,
+          actions: _windowsButtons,
+        ),
+      ),
+      ReminderChannel.alarme => _alarm(tone),
+    };
+  }
 
   /// Como alarme de celular: toca o som em repetição até tocar em
   /// "Desativar". No Android abre em tela cheia (inclusive com a tela
   /// bloqueada) e usa o volume do alarme.
   ///
-  /// Com [appTone], o Android toca o toque do app (`res/raw/toque_tdah`).
-  /// O som de um canal do Android não muda depois de criado, por isso cada
-  /// som tem o seu canal. O Windows só aceita som próprio em app instalado
-  /// por MSIX: lá o aviso segue com o alarme do sistema (vale com o app
-  /// fechado) e, com o app aberto, [PomodoroAlarm] tira o aviso e toca o
-  /// toque pelo app.
-  static NotificationDetails _alarm({required bool appTone}) =>
-      NotificationDetails(
-        android: AndroidNotificationDetails(
-          appTone ? 'pomodoro_alarme_toque' : 'pomodoro_alarme',
-          appTone ? 'Pomodoro: alarme (toque do app)' : 'Pomodoro: alarme',
-          channelDescription:
-              'Fim do foco e da pausa tocando como alarme até desativar',
-          importance: Importance.max,
-          priority: Priority.max,
-          category: AndroidNotificationCategory.alarm,
-          fullScreenIntent: true,
-          audioAttributesUsage: AudioAttributesUsage.alarm,
-          sound: appTone
-              ? const RawResourceAndroidNotificationSound('toque_tdah')
-              : const UriAndroidNotificationSound(
-                  'content://settings/system/alarm_alert',
-                ),
-          enableVibration: true,
-          vibrationPattern: Int64List.fromList([0, 800, 600, 800, 600]),
-          additionalFlags: _insistent,
-          ongoing: true,
-          autoCancel: false,
-          visibility: NotificationVisibility.public,
-          actions: const [
-            AndroidNotificationAction(
-              _dismissAction,
-              'Desativar',
-              cancelNotification: true,
-            ),
-          ],
-        ),
-        windows: WindowsNotificationDetails(
-          scenario: WindowsNotificationScenario.alarm,
-          actions: const [
-            WindowsAction(content: 'Abrir', arguments: 'abrir'),
-            WindowsAction(content: 'Desativar', arguments: _dismissAction),
-          ],
-          audio: WindowsNotificationAudio.preset(
-            sound: WindowsNotificationSound.alarm1,
-            shouldLoop: true,
+  /// O Android toca o toque da galeria ([tone]); sem toque, o alarme do
+  /// sistema. O Windows só aceita som próprio em app instalado por MSIX: lá
+  /// o aviso segue com o alarme do sistema (vale com o app fechado) e, com o
+  /// app aberto, [PomodoroAlarm] tira o aviso e toca o toque pelo app.
+  static NotificationDetails _alarm(Tone? tone) => NotificationDetails(
+    android: AndroidNotificationDetails(
+      channelId('pomodoro_alarme', tone),
+      _channelName('Pomodoro: alarme', tone),
+      channelDescription:
+          'Fim do foco e da pausa tocando como alarme até desativar',
+      importance: Importance.max,
+      priority: Priority.max,
+      category: AndroidNotificationCategory.alarm,
+      fullScreenIntent: true,
+      audioAttributesUsage: AudioAttributesUsage.alarm,
+      sound:
+          _soundOf(tone) ??
+          const UriAndroidNotificationSound(
+            'content://settings/system/alarm_alert',
           ),
+      enableVibration: true,
+      vibrationPattern: Int64List.fromList([0, 800, 600, 800, 600]),
+      additionalFlags: _insistent,
+      ongoing: true,
+      autoCancel: false,
+      visibility: NotificationVisibility.public,
+      actions: const [
+        AndroidNotificationAction(
+          _dismissAction,
+          'Desativar',
+          cancelNotification: true,
         ),
-        // Linux: fica até fechar; o som em repetição quem toca é o app.
-        linux: const LinuxNotificationDetails(
-          urgency: LinuxNotificationUrgency.critical,
-          resident: true,
-          suppressSound: true,
-          actions: [
-            LinuxNotificationAction(key: _dismissAction, label: 'Desativar'),
-          ],
-        ),
-      );
+      ],
+    ),
+    windows: WindowsNotificationDetails(
+      scenario: WindowsNotificationScenario.alarm,
+      actions: const [
+        WindowsAction(content: 'Abrir', arguments: 'abrir'),
+        WindowsAction(content: 'Desativar', arguments: _dismissAction),
+      ],
+      audio: WindowsNotificationAudio.preset(
+        sound: WindowsNotificationSound.alarm1,
+        shouldLoop: true,
+      ),
+    ),
+    // Linux: fica até fechar; o som em repetição quem toca é o app.
+    linux: const LinuxNotificationDetails(
+      urgency: LinuxNotificationUrgency.critical,
+      resident: true,
+      suppressSound: true,
+      actions: [
+        LinuxNotificationAction(key: _dismissAction, label: 'Desativar'),
+      ],
+    ),
+  );
 }

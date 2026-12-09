@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
@@ -25,6 +26,8 @@ import 'features/pomodoro/pomodoro_controller.dart';
 import 'features/tray/autostart.dart';
 import 'features/tray/desktop_tray.dart';
 import 'features/sync/sync_controller.dart';
+import 'features/tones/tone_controller.dart';
+import 'features/tones/tone_player.dart';
 import 'features/update/update_checker.dart';
 import 'features/update/update_controller.dart';
 import 'features/update/update_installer.dart';
@@ -55,6 +58,14 @@ Future<void> main() async {
     tasks,
     boards: BoardRepository(db, tasks, files: files),
   );
+  // Galeria de toques (só neste aparelho).
+  final tones = ToneController(
+    ToneRepository(
+      db,
+      systemSounds: Platform.isAndroid ? AndroidSystemSounds() : null,
+    ),
+  );
+  await tones.load();
   final appearance = AppearanceController(AppearanceRepository(db));
   await appearance.load();
   // Linux: ícone na bandeja para o app seguir rodando (e avisando) com a
@@ -73,18 +84,28 @@ Future<void> main() async {
       ),
     ),
   )..start();
-  notifier = SystemNotifier(onOpen: tray.show);
+  notifier = SystemNotifier(onOpen: tray.show)
+    ..playTone = (t) {
+      final file = tones.fileOf(t);
+      if (file != null) unawaited(AlarmSound.playOnce(file));
+    };
   final notifications = NotificationController(
     ReminderRepository(db, agenda),
     notifier,
     pomodoro: pomodoro,
+    tones: tones,
     autostart: DesktopTray.supported ? Autostart() : null,
     trayActive: tray.active,
   );
   // Cronômetro na janela flutuante e alarme do fim do foco/pausa.
   final floating = FloatingWindow()..follow(pomodoro);
   notifier.onAlarmDismissed = pomodoro.dismissAlarm;
-  PomodoroAlarm(pomodoro, notifier: notifier, window: floating).start();
+  PomodoroAlarm(
+    pomodoro,
+    notifier: notifier,
+    window: floating,
+    toneFile: tones.pomodoroFile,
+  ).start();
   // Atualização pelo GitHub (Android, Windows e Linux).
   final updatePlatform = UpdatePlatform.current;
   final updates = updatePlatform == null
@@ -100,6 +121,7 @@ Future<void> main() async {
       tags: TagRepository(db),
       sync: sync,
       pomodoro: pomodoro,
+      tones: tones,
       appearance: appearance,
       notifications: notifications,
       updates: updates,

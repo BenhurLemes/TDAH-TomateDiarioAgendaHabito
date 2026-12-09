@@ -2,11 +2,17 @@ package io.github.benhurlemes.tdah_app
 
 import android.app.NotificationManager
 import android.app.PictureInPictureParams
+import android.content.ContentValues
 import android.content.Intent
 import android.content.res.Configuration
+import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
 import android.util.Rational
 import android.view.WindowManager
 import androidx.core.content.FileProvider
@@ -19,7 +25,7 @@ class MainActivity : FlutterActivity() {
     /** Canal da janela flutuante (picture-in-picture) e do alarme. */
     private var janela: MethodChannel? = null
 
-    /** Prévia do toque do alarme (Foco > ⚙ > Ouvir). */
+    /** Prévia de um toque da galeria (Ajustes > Toques > Ouvir). */
     private var previa: MediaPlayer? = null
 
     /** Entrar sozinho na janelinha ao sair do app (pomodoro contando). */
@@ -134,20 +140,46 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
-        // Prévia do toque do alarme, no volume de mídia.
+        // Galeria de toques: prévia (volume de mídia) e sons trazidos pelo
+        // usuário, copiados para a pasta de sons do aparelho para os avisos.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "tdah/som")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "ouvirToque" -> {
                         pararPrevia()
-                        previa = MediaPlayer.create(this, R.raw.toque_tdah)?.also {
-                            it.setOnCompletionListener { pararPrevia() }
-                            it.start()
+                        previa = try {
+                            criarPrevia(
+                                call.argument<String>("raw"),
+                                call.argument<String>("caminho"),
+                                call.argument<Boolean>("sistema") == true,
+                            )
+                        } catch (e: Exception) {
+                            null
                         }
+                        previa?.setOnCompletionListener { pararPrevia() }
+                        previa?.start()
                         result.success(previa != null)
                     }
                     "pararToque" -> {
                         pararPrevia()
+                        result.success(null)
+                    }
+                    "registrarToque" -> try {
+                        result.success(
+                            registrarToque(
+                                call.argument<String>("caminho")!!,
+                                call.argument<String>("nome")!!,
+                            )
+                        )
+                    } catch (e: Exception) {
+                        result.error("toque", e.message, null)
+                    }
+                    "apagarToque" -> {
+                        try {
+                            contentResolver.delete(Uri.parse(call.argument<String>("uri")!!), null, null)
+                        } catch (e: Exception) {
+                            // já não estava lá (ou é de uma instalação antiga do app)
+                        }
                         result.success(null)
                     }
                     else -> result.notImplemented()
@@ -181,6 +213,71 @@ class MainActivity : FlutterActivity() {
                     result.error("instalar", e.message, null)
                 }
             }
+    }
+
+    private fun criarPrevia(raw: String?, caminho: String?, sistema: Boolean): MediaPlayer? {
+        if (raw != null) {
+            val id = resources.getIdentifier(raw, "raw", packageName)
+            return if (id == 0) null else MediaPlayer.create(this, id)
+        }
+        val uri = when {
+            caminho != null -> Uri.fromFile(File(caminho))
+            sistema -> RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            else -> null
+        } ?: return null
+        return MediaPlayer().apply {
+            setAudioAttributes(
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()
+            )
+            setDataSource(this@MainActivity, uri)
+            prepare()
+        }
+    }
+
+    /**
+     * Os avisos do Android só tocam sons que o sistema consegue ler. A partir
+     * do Android 10 o toque vai para Notifications/TDAH (MediaStore, sem pedir
+     * permissão); antes disso, o sistema ganha leitura do arquivo do app.
+     */
+    private fun registrarToque(caminho: String, nome: String): String {
+        val origem = File(caminho)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val mime = when (origem.extension.lowercase()) {
+                "mp3" -> "audio/mpeg"
+                "wav" -> "audio/x-wav"
+                "ogg" -> "audio/ogg"
+                "m4a" -> "audio/mp4"
+                "flac" -> "audio/flac"
+                else -> "audio/*"
+            }
+            val valores = ContentValues().apply {
+                put(MediaStore.Audio.Media.DISPLAY_NAME, origem.name)
+                put(MediaStore.Audio.Media.TITLE, nome)
+                put(MediaStore.Audio.Media.MIME_TYPE, mime)
+                put(
+                    MediaStore.Audio.Media.RELATIVE_PATH,
+                    Environment.DIRECTORY_NOTIFICATIONS + "/TDAH"
+                )
+                put(MediaStore.Audio.Media.IS_NOTIFICATION, 1)
+                put(MediaStore.Audio.Media.IS_ALARM, 1)
+                put(MediaStore.Audio.Media.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, valores
+            ) ?: throw IllegalStateException("sem lugar para o som")
+            contentResolver.openOutputStream(uri)!!.use { saida ->
+                origem.inputStream().use { it.copyTo(saida) }
+            }
+            valores.clear()
+            valores.put(MediaStore.Audio.Media.IS_PENDING, 0)
+            contentResolver.update(uri, valores, null, null)
+            return uri.toString()
+        }
+        val uri = FileProvider.getUriForFile(this, "$packageName.atualizacao", origem)
+        grantUriPermission("com.android.systemui", uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        grantUriPermission("android", uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        return uri.toString()
     }
 
     private fun pararPrevia() {
