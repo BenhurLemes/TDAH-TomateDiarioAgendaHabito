@@ -115,7 +115,19 @@ void main() {
       dueHasTime: true,
     );
     await settle();
-    expect(notifier.current.map((r) => r.title), ['Ligar pro médico']);
+    // Na hora de começar e, 30 min depois, o de atrasada.
+    expect(notifier.current.map((r) => (r.title, r.at)), [
+      ('Ligar pro médico', DateTime(2026, 12, 1, 15)),
+      ('Ligar pro médico', DateTime(2026, 12, 1, 15, 30)),
+    ]);
+
+    // Concluída antes dos 30 min: o aviso de atrasada sai.
+    await tasks.setDone(id, true);
+    await settle();
+    expect(notifier.current, isEmpty);
+    await tasks.setDone(id, false);
+    await settle();
+    expect(notifier.current, hasLength(2));
 
     await tasks.delete(id);
     await settle();
@@ -139,7 +151,8 @@ void main() {
     );
     await settle();
     expect(c.scheduleError, isNull);
-    expect(notifier.current, hasLength(2));
+    // Cada task: na hora + atrasada.
+    expect(notifier.current, hasLength(4));
   });
 
   test(

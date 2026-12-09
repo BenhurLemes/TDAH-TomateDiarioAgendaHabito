@@ -75,6 +75,17 @@ class _Body extends StatelessWidget {
           onChanged: (v) => save(s.copyWith(tasks: v)),
         ),
         SwitchListTile(
+          secondary: const Icon(Icons.running_with_errors),
+          title: const Text('Task atrasada'),
+          subtitle: const Text(
+            'Avisa de novo 30 min depois do horário de começar, se a task '
+            'com horário ainda estiver pendente. Só aí ela conta como '
+            'atrasada.',
+          ),
+          value: s.taskLate,
+          onChanged: s.tasks ? (v) => save(s.copyWith(taskLate: v)) : null,
+        ),
+        SwitchListTile(
           secondary: const Icon(Icons.event_outlined),
           title: const Text('Compromissos da agenda'),
           value: s.events,

@@ -42,6 +42,10 @@ String deriveSyncId(String parent, String salt) {
 /// [Tasks.reminderMinutes] que desliga o aviso de uma task.
 const noTaskReminder = -1;
 
+/// Tolerância de uma task com horário: só conta como atrasada depois de
+/// tanto tempo do horário de começar (e é aí que chega o aviso de atraso).
+const taskLateAfter = Duration(minutes: 30);
+
 /// Uma task da lista.
 ///
 /// Pensada para crescer junto com o app:

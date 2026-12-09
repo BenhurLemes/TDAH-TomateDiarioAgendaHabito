@@ -73,6 +73,7 @@ class ReminderSettings {
     this.eventMinutesBefore = 10,
     this.taskMinutesBefore = 0,
     this.allDayHour = 8,
+    this.taskLate = true,
   });
 
   /// Avisar tasks com data.
@@ -98,6 +99,10 @@ class ReminderSettings {
   /// dia inteiro). `null` = não avisar esses.
   final int? allDayHour;
 
+  /// Avisar que a task com horário está atrasada, [taskLateAfter] (30 min)
+  /// depois do horário de começar, se ainda estiver pendente.
+  final bool taskLate;
+
   ReminderSettings copyWith({
     bool? tasks,
     bool? events,
@@ -106,6 +111,7 @@ class ReminderSettings {
     int? eventMinutesBefore,
     int? taskMinutesBefore,
     int? Function()? allDayHour,
+    bool? taskLate,
   }) => ReminderSettings(
     tasks: tasks ?? this.tasks,
     events: events ?? this.events,
@@ -114,6 +120,7 @@ class ReminderSettings {
     eventMinutesBefore: eventMinutesBefore ?? this.eventMinutesBefore,
     taskMinutesBefore: taskMinutesBefore ?? this.taskMinutesBefore,
     allDayHour: allDayHour != null ? allDayHour() : this.allDayHour,
+    taskLate: taskLate ?? this.taskLate,
   );
 
   Map<String, Object?> toJson() => {
@@ -124,6 +131,7 @@ class ReminderSettings {
     'eventoMinAntes': eventMinutesBefore,
     'taskMinAntes': taskMinutesBefore,
     'diaTodoHora': allDayHour,
+    'taskAtrasada': taskLate,
   };
 
   factory ReminderSettings.fromJson(Map<String, Object?> j) {
@@ -138,6 +146,7 @@ class ReminderSettings {
       allDayHour: j.containsKey('diaTodoHora')
           ? j['diaTodoHora'] as int?
           : d.allDayHour,
+      taskLate: (j['taskAtrasada'] as bool?) ?? d.taskLate,
     );
   }
 
@@ -150,7 +159,8 @@ class ReminderSettings {
       other.pomodoroTimer == pomodoroTimer &&
       other.eventMinutesBefore == eventMinutesBefore &&
       other.taskMinutesBefore == taskMinutesBefore &&
-      other.allDayHour == allDayHour;
+      other.allDayHour == allDayHour &&
+      other.taskLate == taskLate;
 
   @override
   int get hashCode => Object.hash(
@@ -161,6 +171,7 @@ class ReminderSettings {
     eventMinutesBefore,
     taskMinutesBefore,
     allDayHour,
+    taskLate,
   );
 }
 
@@ -287,19 +298,65 @@ class ReminderRepository {
   }) async {
     if (!s.tasks && !s.events) return const [];
     final now = _clock();
-    final from = dayOf(now);
+    // Volta a tolerância do atraso: task das 23:50 de ontem avisa 00:20.
+    final from = dayOf(now.subtract(taskLateAfter));
     final to = DateTime(from.year, from.month, from.day + horizonDays + 1);
     final byDay = await _agenda.loadRange(from, to);
 
     final out = <PlannedReminder>[];
     for (final items in byDay.values) {
       for (final item in items) {
-        final r = _reminderFor(item, s, taskTone, eventTone);
-        if (r != null && r.at.isAfter(now)) out.add(r);
+        for (final r in _remindersFor(item, s, taskTone, eventTone)) {
+          if (r.at.isAfter(now)) out.add(r);
+        }
       }
     }
     out.sort((a, b) => a.at.compareTo(b.at));
     return out.length > maxReminders ? out.sublist(0, maxReminders) : out;
+  }
+
+  /// O aviso de um item e, numa task com horário, também o da hora de
+  /// começar (se o lembrete for antes) e o de atrasada.
+  List<PlannedReminder> _remindersFor(
+    AgendaItem item,
+    ReminderSettings s,
+    Tone? taskTone,
+    Tone? eventTone,
+  ) {
+    final main = _reminderFor(item, s, taskTone, eventTone);
+    if (item is! TaskOccurrence ||
+        item.allDay ||
+        item.done ||
+        !s.tasks ||
+        item.task.reminderMinutes == noTaskReminder) {
+      return [?main];
+    }
+    final kind = item.projected ? 'Rotina' : 'Task';
+    final at = '${item.task.syncId}@${item.start.millisecondsSinceEpoch}';
+    return [
+      ?main,
+      // Lembrete antes do horário: avisa também na hora de começar.
+      if (main != null && main.at.isBefore(item.start))
+        PlannedReminder(
+          id: reminderId('start:task:$at'),
+          at: item.start,
+          title: item.title,
+          body: 'Hora de começar (${_hm.format(item.start)})',
+          channel: ReminderChannel.lembretes,
+          tone: taskTone,
+        ),
+      if (s.taskLate)
+        PlannedReminder(
+          id: reminderId('late:task:$at'),
+          at: item.start.add(taskLateAfter),
+          title: item.title,
+          body:
+              '$kind atrasada: era para começar às '
+              '${_hm.format(item.start)}',
+          channel: ReminderChannel.lembretes,
+          tone: taskTone,
+        ),
+    ];
   }
 
   PlannedReminder? _reminderFor(

@@ -92,15 +92,17 @@ void main() {
     final list = await repo.planAgenda(const ReminderSettings());
     expect(list.map((r) => (r.title, r.at)), [
       ('Pagar conta', DateTime(2026, 12, 1, 18)),
+      ('Pagar conta', DateTime(2026, 12, 1, 18, 30)),
       ('Lavar roupa', DateTime(2026, 12, 2, 8)),
     ]);
     expect(list.first.body, 'Task para agora (18:00)');
+    expect(list[1].body, 'Task atrasada: era para começar às 18:00');
 
     // Desligar o dia todo tira a task sem horário.
     final noAllDay = await repo.planAgenda(
       const ReminderSettings().copyWith(allDayHour: () => null),
     );
-    expect(noAllDay.map((r) => r.title), ['Pagar conta']);
+    expect(noAllDay.map((r) => r.title), ['Pagar conta', 'Pagar conta']);
 
     // Desligar tasks tira tudo.
     expect(
@@ -139,11 +141,82 @@ void main() {
     final list = await repo.planAgenda(
       const ReminderSettings().copyWith(allDayHour: () => null),
     );
-    expect(list.map((r) => (r.title, r.at, r.body)), [
-      ('Consulta', DateTime(2026, 12, 1, 14, 30), 'Task às 15:00 (em 30 min)'),
-      ('Boleto', DateTime(2026, 12, 2, 8), 'Task para amanhã'),
-      ('Prova', DateTime(2026, 12, 3, 10), 'Task amanhã às 10:00'),
+    expect(
+      list
+          .where((r) => r.at.day < 3 || r.title != 'Prova')
+          .map((r) => (r.title, r.at, r.body)),
+      [
+        (
+          'Consulta',
+          DateTime(2026, 12, 1, 14, 30),
+          'Task às 15:00 (em 30 min)',
+        ),
+        ('Consulta', DateTime(2026, 12, 1, 15), 'Hora de começar (15:00)'),
+        (
+          'Consulta',
+          DateTime(2026, 12, 1, 15, 30),
+          'Task atrasada: era para começar às 15:00',
+        ),
+        ('Boleto', DateTime(2026, 12, 2, 8), 'Task para amanhã'),
+      ],
+    );
+    expect(list.where((r) => r.title == 'Prova').map((r) => r.at), [
+      DateTime(2026, 12, 3, 10),
+      DateTime(2026, 12, 4, 10),
+      DateTime(2026, 12, 4, 10, 30),
     ]);
+    // "Sem lembrete" não avisa nem a hora nem o atraso.
+    expect(list.where((r) => r.title == 'Quieta'), isEmpty);
+  });
+
+  test(
+    'aviso de atrasada: 30 min depois, sem repetir e pode desligar',
+    () async {
+      now = DateTime(2026, 12, 1, 9, 10);
+      // Começava às 9h: o aviso da hora já passou, o de atrasada ainda vem.
+      await tasks.add(
+        title: 'Estudar',
+        dueAt: DateTime(2026, 12, 1, 9),
+        dueHasTime: true,
+      );
+      // Sem horário não tem atraso de 30 min.
+      await tasks.add(title: 'Dia todo', dueAt: DateTime(2026, 12, 1));
+
+      final list = await repo.planAgenda(
+        const ReminderSettings().copyWith(allDayHour: () => null),
+      );
+      expect(list.map((r) => (r.title, r.at)), [
+        ('Estudar', DateTime(2026, 12, 1, 9, 30)),
+      ]);
+      expect(list.single.channel, ReminderChannel.lembretes);
+
+      // Passou dos 30 min: nada mais (só avisa uma vez).
+      now = DateTime(2026, 12, 1, 9, 31);
+      expect(
+        await repo.planAgenda(
+          const ReminderSettings().copyWith(allDayHour: () => null),
+        ),
+        isEmpty,
+      );
+
+      now = DateTime(2026, 12, 1, 8);
+      final off = await repo.planAgenda(
+        const ReminderSettings(taskLate: false)
+            .copyWith(allDayHour: () => null),
+      );
+      expect(off.map((r) => r.at), [DateTime(2026, 12, 1, 9)]);
+    },
+  );
+
+  test('task das 23:50 de ontem ainda avisa o atraso à 00:20', () async {
+    now = DateTime(2026, 12, 2, 0, 5);
+    await tasks.add(
+      title: 'Tarde',
+      dueAt: DateTime(2026, 12, 1, 23, 50),
+      dueHasTime: true,
+    );
+    final list = await repo.planAgenda(const ReminderSettings());
+    expect(list.map((r) => r.at), [DateTime(2026, 12, 2, 0, 20)]);
   });
 
   test('rotina leva o lembrete para a próxima', () async {
@@ -169,6 +242,7 @@ void main() {
       pomodoro: false,
       eventMinutesBefore: 30,
       allDayHour: null,
+      taskLate: false,
     );
     await repo.saveSettings(s);
     expect(await repo.loadSettings(), s);
