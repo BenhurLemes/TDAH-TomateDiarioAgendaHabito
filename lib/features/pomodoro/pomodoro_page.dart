@@ -801,7 +801,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 title: const Text('Toque do app'),
                 subtitle: Text(
                   _s.appTone
-                      ? 'Um groove de uns 15 s em loop, feito só para o app.'
+                      ? 'Um jazz calmo de uns 25 s em loop, feito só para o app.'
                       : 'Usa o som de alarme do sistema.',
                 ),
                 value: _s.appTone,

@@ -52,7 +52,7 @@ class PomodoroSettings {
   final bool autoFloat;
 
   /// O alarme toca o toque próprio do app (`assets/som/toque_tdah.wav`, um
-  /// groove de uns 15 s em loop). Desligado, usa o som de alarme do sistema.
+  /// jazz calmo de uns 25 s em loop). Desligado, usa o som de alarme do sistema.
   final bool appTone;
 
   /// Tempos próprios de uma task, como ficam no banco ("50/10/20").
