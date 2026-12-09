@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../ui/app_theme.dart';
@@ -45,6 +47,14 @@ class PomodoroLayer extends StatelessWidget {
                   // são do sistema).
                   interactive: !(w?.isAndroid ?? false),
                   onExit: w?.exit,
+                  pinned: w?.isPinned ?? false,
+                  onPin: (w?.isDesktop ?? false) ? w?.pin : null,
+                  onUnpin: w?.unpin,
+                  onHitArea: w?.setHitArea,
+                  // No Linux a transparência vem do próprio desenho (a
+                  // janela tem fundo transparente); no Windows a janela
+                  // inteira fica transparente.
+                  translucent: Platform.isLinux,
                 ),
               )
             else if (ringing != null)
@@ -222,9 +232,29 @@ class MiniTimer extends StatelessWidget {
     required this.controller,
     this.interactive = true,
     this.onExit,
+    this.pinned = false,
+    this.onPin,
+    this.onUnpin,
+    this.onHitArea,
+    this.translucent = false,
   });
 
   final PomodoroController controller;
+
+  /// Fixada: meio transparente, sem botões, só o de desfixar.
+  final bool pinned;
+
+  /// Fixa a janelinha (só no computador).
+  final VoidCallback? onPin;
+
+  /// Desfixa a janelinha.
+  final VoidCallback? onUnpin;
+
+  /// Fixada: onde fica o botão de desfixar, a única parte clicável.
+  final ValueChanged<Rect>? onHitArea;
+
+  /// Fixada: pinta o fundo meio transparente (Linux).
+  final bool translucent;
 
   /// Mostra os botões (no computador). No Android a janelinha só mostra.
   final bool interactive;
@@ -286,6 +316,12 @@ class MiniTimer extends StatelessWidget {
             icon: const Icon(Icons.skip_next),
           ),
       ],
+      if (onPin != null)
+        IconButton(
+          tooltip: 'Fixar (dá para ver e clicar atrás)',
+          onPressed: onPin,
+          icon: const Icon(Icons.push_pin_outlined),
+        ),
       if (onExit != null)
         IconButton(
           tooltip: 'Voltar ao app',
@@ -294,8 +330,11 @@ class MiniTimer extends StatelessWidget {
         ),
     ];
 
-    return Material(
-      color: scheme.surface,
+    final showButtons = interactive && !pinned;
+    final content = Material(
+      color: pinned && translucent
+          ? scheme.surface.withValues(alpha: 0.55)
+          : scheme.surface,
       child: Padding(
         padding: const EdgeInsets.all(Space.sm),
         child: Column(
@@ -326,7 +365,7 @@ class MiniTimer extends StatelessWidget {
               color: color,
               backgroundColor: scheme.surfaceContainerHighest,
             ),
-            if (interactive) ...[
+            if (showButtons) ...[
               const SizedBox(height: Space.xs),
               Wrap(
                 alignment: WrapAlignment.center,
@@ -338,5 +377,54 @@ class MiniTimer extends StatelessWidget {
         ),
       ),
     );
+    if (!pinned) return content;
+    return Stack(
+      children: [
+        Positioned.fill(child: content),
+        Positioned(
+          top: 0,
+          right: 0,
+          child: _ReportRect(
+            onRect: onHitArea,
+            child: Material(
+              color: scheme.surfaceContainerHighest,
+              shape: const CircleBorder(),
+              child: IconButton(
+                tooltip: 'Desfixar',
+                onPressed: onUnpin,
+                icon: const Icon(Icons.push_pin),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Avisa onde o filho ficou na tela depois de cada desenho (a área que
+/// continua clicável com a janelinha fixada).
+class _ReportRect extends StatefulWidget {
+  const _ReportRect({required this.child, this.onRect});
+
+  final Widget child;
+  final ValueChanged<Rect>? onRect;
+
+  @override
+  State<_ReportRect> createState() => _ReportRectState();
+}
+
+class _ReportRectState extends State<_ReportRect> {
+  void _report(Duration _) {
+    if (!mounted) return;
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return;
+    widget.onRect?.call(box.localToGlobal(Offset.zero) & box.size);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    WidgetsBinding.instance.addPostFrameCallback(_report);
+    return widget.child;
   }
 }

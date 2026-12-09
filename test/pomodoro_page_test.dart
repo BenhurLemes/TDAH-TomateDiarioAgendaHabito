@@ -193,6 +193,20 @@ void main() {
     expect(pomodoro.isPaused, isTrue);
     expect(find.text('Pausa curta (pausado)'), findsOneWidget);
 
+    // Fixa: some o resto dos botões, fica só o de desfixar.
+    await tester.tap(find.byTooltip('Fixar (dá para ver e clicar atrás)'));
+    await settle(tester);
+    expect(floating.isPinned, isTrue);
+    expect(calls.any((c) => c.method == 'fixar'), isTrue);
+    expect(calls.last.method, 'areaClicavel');
+    expect(find.byTooltip('Continuar'), findsNothing);
+    expect(find.text('05:00'), findsOneWidget);
+    await tester.tap(find.byTooltip('Desfixar'));
+    await settle(tester);
+    expect(floating.isPinned, isFalse);
+    expect(calls.last.arguments, {'ligar': false});
+    expect(find.byTooltip('Continuar'), findsOneWidget);
+
     await tester.tap(find.byTooltip('Voltar ao app'));
     await settle(tester);
     expect(calls.last.arguments, false);

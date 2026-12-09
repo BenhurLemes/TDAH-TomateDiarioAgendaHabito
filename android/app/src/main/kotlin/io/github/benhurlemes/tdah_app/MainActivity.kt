@@ -5,8 +5,10 @@ import android.app.PictureInPictureParams
 import android.content.Intent
 import android.content.res.Configuration
 import android.media.MediaPlayer
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.util.Rational
 import android.view.WindowManager
 import androidx.core.content.FileProvider
@@ -24,6 +26,59 @@ class MainActivity : FlutterActivity() {
 
     /** Entrar sozinho na janelinha ao sair do app (pomodoro contando). */
     private var pipAutomatico = false
+
+    /** Cronômetro fixado por cima dos outros apps (toque passa através). */
+    private val fixada by lazy {
+        FixedTimerOverlay(applicationContext) {
+            atualizarPipAutomatico()
+            janela?.invokeMethod("desfixou", null)
+            // Desfixar volta para o app.
+            startActivity(
+                Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+    }
+
+    private fun atualizarPipAutomatico() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            setPictureInPictureParams(pipParams()!!)
+        }
+    }
+
+    /** Liga ou desliga o cronômetro fixado. Devolve true, false ou "permissao". */
+    private fun fixar(args: Map<*, *>?): Any {
+        if (args?.get("ligar") != true) {
+            fixada.esconder()
+            atualizarPipAutomatico()
+            return true
+        }
+        if (!fixada.podeMostrar()) {
+            // Abre o ajuste "Sobrepor a outros apps" do TDAH.
+            try {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:$packageName")
+                    )
+                )
+            } catch (_: Exception) {
+            }
+            return "permissao"
+        }
+        val ok = fixada.mostrar(
+            (args["cor"] as? Number)?.toInt() ?: 0xFF0D1320.toInt(),
+            (args["corTexto"] as? Number)?.toInt() ?: 0xFFE6ECF4.toInt(),
+            args["rotulo"] as? String ?: "",
+            args["relogio"] as? String ?: "",
+        )
+        if (!ok) return false
+        // Fixado já fica por cima: sem picture-in-picture ao sair, e o app
+        // vai para trás para mostrar o que estava aberto antes.
+        atualizarPipAutomatico()
+        moveTaskToBack(true)
+        return true
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -64,7 +119,7 @@ class MainActivity : FlutterActivity() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
         val b = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 10))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            b.setAutoEnterEnabled(pipAutomatico)
+            b.setAutoEnterEnabled(pipAutomatico && !fixada.aberta)
             b.setSeamlessResizeEnabled(false)
         }
         return b.build()
@@ -86,7 +141,9 @@ class MainActivity : FlutterActivity() {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         // Android 12+ entra sozinho (setAutoEnterEnabled); antes, entra aqui.
-        if (pipAutomatico && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) entrarPip()
+        if (pipAutomatico && !fixada.aberta && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            entrarPip()
+        }
     }
 
     override fun onPictureInPictureModeChanged(
@@ -108,6 +165,14 @@ class MainActivity : FlutterActivity() {
                         startActivity(
                             Intent(this, MainActivity::class.java)
                                 .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                        )
+                        result.success(null)
+                    }
+                    "fixar" -> result.success(fixar(call.arguments as? Map<*, *>))
+                    "atualizarFixada" -> {
+                        fixada.atualizar(
+                            call.argument<String>("rotulo") ?: "",
+                            call.argument<String>("relogio") ?: "",
                         )
                         result.success(null)
                     }
@@ -190,6 +255,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         pararPrevia()
+        fixada.esconder()
         super.onDestroy()
     }
 

@@ -43,7 +43,16 @@ class FlutterWindow : public Win32Window {
   // Lugar e tamanho de antes de flutuar, para voltar igual.
   WINDOWPLACEMENT antes_ = {sizeof(WINDOWPLACEMENT)};
 
+  // Fixada: meio transparente e o mouse atravessa, menos na área do botão
+  // de desfixar (pixels lógicos dentro da janela).
+  bool fixada_ = false;
+  RECT area_clicavel_ = {0, 0, 0, 0};
+  LONG estilo_antes_ = 0;
+
   void Flutuar(bool ligar);
+  void Fixar(bool ligar);
+  // Liga ou desliga o "atravessar" conforme o mouse está no botão.
+  void AtualizarAtravessar();
   void TrazerParaFrente();
 };
 
