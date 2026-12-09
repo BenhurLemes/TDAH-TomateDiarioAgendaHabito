@@ -22,8 +22,8 @@ from PIL import Image
 RAIZ = Path(__file__).resolve().parent.parent
 
 # Antes (PR #2): pescoço até 940 e figura sem deslocamento.
-PESCOCO_FIM = 820
-DESCER = 60
+PESCOCO_FIM = 860
+DESCER = 40
 
 FUNDO = "#22264B"
 
@@ -112,8 +112,8 @@ def previa(destino: Path) -> None:
     destino.mkdir(parents=True, exist_ok=True)
     opcoes = [
         ("Antes", 940, 0),
-        ("Meio-termo", 860, 40),
         ("Novo (escolhido)", PESCOCO_FIM, DESCER),
+        ("Mais curto", 820, 60),
     ]
     larg = 420
     folha = Image.new("RGB", (larg * len(opcoes), 640), "#0D1320")
