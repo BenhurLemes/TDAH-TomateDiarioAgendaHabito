@@ -18,6 +18,7 @@ import '../update/update_controller.dart';
 import '../../ui/app_theme.dart';
 import '../../ui/widgets.dart';
 import 'cloud_widgets.dart';
+import 'encryption_widgets.dart';
 import 'sync_controller.dart';
 
 /// Ajustes: cor do app, tags, avisos, atualização e sincronização (nuvem ou pasta).
@@ -167,6 +168,10 @@ class _Body extends StatelessWidget {
           ),
         ),
         const SizedBox(height: Space.md),
+        if (c.encryptionAvailable) ...[
+          EncryptionCard(controller: c),
+          const SizedBox(height: Space.sm),
+        ],
         if (c.cloudAvailable) ...[
           CloudCard(controller: c),
           const SizedBox(height: Space.sm),

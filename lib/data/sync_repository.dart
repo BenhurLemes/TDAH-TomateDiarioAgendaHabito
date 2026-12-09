@@ -7,6 +7,7 @@ import 'attachment_store.dart';
 import 'cloud_account.dart';
 import 'database.dart';
 import 'emotion_repository.dart';
+import 'sync_crypto.dart';
 import 'tag_repository.dart';
 
 /// Outro aparelho visto na pasta de sincronização.
@@ -65,6 +66,7 @@ class SyncRepository {
     String? deviceName,
     this.cloud,
     this.files,
+    this.cipher,
   }) : _clock = clock ?? DateTime.now,
        _deviceName = deviceName ?? _defaultDeviceName();
 
@@ -76,7 +78,16 @@ class SyncRepository {
   /// Pasta dos anexos dos cartões. Nula = os arquivos não viajam (só os
   /// dados de cada anexo).
   final AttachmentStore? files;
+
+  /// Criptografia ponta a ponta (frase do usuário). Nula = cópias em texto
+  /// puro (só nos testes antigos); no app é obrigatória.
+  final SyncCipher? cipher;
   final DateTime Function() _clock;
+
+  /// Última cópia enviada, em texto e criptografada (a cifra muda a cada
+  /// vez; sem isso o app reenviaria a cópia toda a cada minuto).
+  String? _lastPlain;
+  String? _lastSealed;
   final String _deviceName;
 
   static const formatVersion = 1;
@@ -138,6 +149,13 @@ class SyncRepository {
   /// aparelho (na nuvem, se a conta estiver conectada; senão, na pasta).
   Future<SyncResult> syncNow() async {
     final transport = await _transport();
+    final cipher = this.cipher;
+    if (cipher != null && !await cipher.hasPhrase()) {
+      throw const SyncException(
+        'Crie a frase de criptografia (abaixo) para sincronizar. Sem ela '
+        'nada sai deste aparelho.',
+      );
+    }
     final myId = await deviceId();
 
     final remotes = <_Snapshot>[];
@@ -158,7 +176,21 @@ class SyncRepository {
         continue;
       }
       try {
-        final json = jsonDecode(content) as Map<String, dynamic>;
+        var json = jsonDecode(content) as Map<String, dynamic>;
+        if (SyncCipher.isEnvelope(json)) {
+          if (cipher == null) throw const FormatException('cifrado');
+          try {
+            json = jsonDecode(
+              await cipher.decryptEnvelope(json),
+            ) as Map<String, dynamic>;
+          } on WrongPhraseException {
+            warnings.add(
+              '${remote.label}: usa outra frase de criptografia. Use a mesma '
+              'frase nos dois aparelhos.',
+            );
+            continue;
+          }
+        }
         if ((json['formato'] as int) > formatVersion) {
           warnings.add(
             '${remote.label}: feito por uma versão mais nova do app. '
@@ -203,7 +235,7 @@ class SyncRepository {
       r.onApplied?.call();
     }
 
-    await transport.writeOwn(myId, _deviceName, await _ownContent(myId));
+    await transport.writeOwn(myId, _deviceName, await _sealed(myId));
     transport.committed();
     if (files != null) warnings.addAll(await _syncFiles(transport, files!));
     await _db.setSetting(
@@ -213,6 +245,28 @@ class SyncRepository {
     devices.sort((a, b) => a.name.compareTo(b.name));
     return SyncResult(received: received, devices: devices, warnings: warnings);
   }
+
+  /// A cópia deste aparelho, criptografada se houver [cipher].
+  Future<String> _sealed(String myId) async {
+    final plain = await _ownContent(myId);
+    final cipher = this.cipher;
+    if (cipher == null) return plain;
+    if (plain == _lastPlain && _lastSealed != null) return _lastSealed!;
+    final sealed = await cipher.encryptText(plain);
+    _lastPlain = plain;
+    _lastSealed = sealed;
+    return sealed;
+  }
+
+  /// A frase mudou: a próxima cópia é criptografada de novo e os anexos
+  /// são reenviados com a frase nova.
+  Future<void> phraseChanged() async {
+    _lastPlain = null;
+    _lastSealed = null;
+    await _db.setSetting(_filesSealedKey, null);
+  }
+
+  static const _filesSealedKey = 'sync.anexosCifrados';
 
   /// Nuvem quando a conta está conectada; senão, a pasta escolhida.
   Future<SyncTransport> _transport() async {
@@ -766,16 +820,21 @@ class SyncRepository {
   ) async {
     try {
       final remote = await transport.listFiles();
+      // Anexos enviados antes da criptografia estão em texto puro lá: na
+      // primeira vez com a frase, envia todos de novo (por cima).
+      final kind = transport is FolderTransport ? 'pasta' : 'nuvem';
+      final resend =
+          cipher != null && await _db.getSetting(_filesSealedKey) != kind;
       var failed = 0;
       for (final a in await _db.select(_db.cardAttachments).get()) {
         final name = AttachmentStore.storedName(a.syncId, a.name);
         final file = await store.fileFor(a.syncId, a.name);
         try {
           final here = await file.exists();
-          if (here && !remote.contains(name)) {
-            await transport.putFile(name, file);
+          if (here && (resend || !remote.contains(name))) {
+            await _putFile(transport, name, file);
           } else if (!here && remote.contains(name)) {
-            await transport.getFile(name, file);
+            await _getFile(transport, name, file);
           }
         } on SyncException {
           rethrow;
@@ -794,6 +853,7 @@ class SyncRepository {
           if (deleted.contains(n.split('.').first)) n,
       ];
       if (gone.isNotEmpty) await transport.deleteFiles(gone);
+      if (resend && failed == 0) await _db.setSetting(_filesSealedKey, kind);
       return [
         if (failed > 0)
           failed == 1
@@ -806,6 +866,44 @@ class SyncRepository {
       return ['Anexos: ${e.message}'];
     } on Object {
       return ['Anexos: não consegui trocar os arquivos agora.'];
+    }
+  }
+
+  /// Envia um anexo (criptografado, se houver [cipher]).
+  Future<void> _putFile(SyncTransport t, String name, File file) async {
+    final cipher = this.cipher;
+    if (cipher == null) return t.putFile(name, file);
+    final sealed = File('${file.path}.cifrado');
+    try {
+      await sealed.writeAsBytes(
+        await cipher.encryptBytes(await file.readAsBytes()),
+        flush: true,
+      );
+      await t.putFile(name, sealed);
+    } finally {
+      if (await sealed.exists()) await sealed.delete();
+    }
+  }
+
+  /// Baixa um anexo e abre (aceita também os antigos, sem criptografia).
+  Future<void> _getFile(SyncTransport t, String name, File dest) async {
+    final cipher = this.cipher;
+    if (cipher == null) {
+      await t.getFile(name, dest);
+      return;
+    }
+    final raw = File('${dest.path}.baixando');
+    try {
+      if (!await t.getFile(name, raw)) return;
+      final bytes = await raw.readAsBytes();
+      final plain = SyncCipher.isEncrypted(bytes)
+          ? await cipher.decryptBytes(bytes)
+          : bytes;
+      final tmp = File('${dest.path}.tmp');
+      await tmp.writeAsBytes(plain, flush: true);
+      await tmp.rename(dest.path);
+    } finally {
+      if (await raw.exists()) await raw.delete();
     }
   }
 

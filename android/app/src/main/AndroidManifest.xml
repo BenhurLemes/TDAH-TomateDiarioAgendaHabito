@@ -24,11 +24,17 @@
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <!-- Atualização pelo GitHub: abrir o instalador com o APK novo. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <!-- Privacidade: sem backup automático do Android (nuvem do Google ou
+         cópia para outro celular). O banco é criptografado com uma chave do
+         Android Keystore, que não vai junto; a sincronização é o backup. -->
     <application
         android:label="TDAH"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
-        android:requestLegacyExternalStorage="true">
+        android:requestLegacyExternalStorage="true"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/sem_backup">
         <activity
             android:name=".MainActivity"
             android:exported="true"

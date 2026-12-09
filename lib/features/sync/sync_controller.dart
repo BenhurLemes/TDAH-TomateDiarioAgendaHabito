@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../data/local_database.dart';
 import '../../data/sync_repository.dart';
 
 /// Decide quando sincronizar e guarda o estado para a tela de ajustes.
@@ -10,9 +11,22 @@ import '../../data/sync_repository.dart';
 /// segundos depois de cada mudança e a cada minuto (para pegar o que chegou
 /// de outros aparelhos pela nuvem ou pelo Syncthing).
 class SyncController extends ChangeNotifier with WidgetsBindingObserver {
-  SyncController(this.repo);
+  SyncController(this.repo, {this.local});
 
   final SyncRepository repo;
+
+  /// Banco local (criptografia e cópia de recuperação da chave). Nulo nos
+  /// testes.
+  final LocalDatabase? local;
+
+  /// Já existe a frase de criptografia neste aparelho.
+  bool hasPhrase = false;
+
+  /// O cofre do sistema não respondeu ao ler a frase.
+  bool vaultError = false;
+
+  /// O app criptografa o que sai do aparelho (nos testes antigos, não).
+  bool get encryptionAvailable => repo.cipher != null;
 
   String? folder;
 
@@ -47,12 +61,45 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
     if (_started) return;
     _started = true;
     await _loadMode();
+    await _loadPhrase();
     lastSyncAt = await repo.lastSyncAt();
     WidgetsBinding.instance.addObserver(this);
     _changes = repo.localChanges().listen((_) => _schedule());
     _periodic = Timer.periodic(interval, (_) => sync());
     notifyListeners();
     unawaited(sync());
+  }
+
+  Future<void> _loadPhrase() async {
+    final cipher = repo.cipher;
+    if (cipher == null) return;
+    try {
+      final phrase = await cipher.phrase();
+      hasPhrase = phrase != null;
+      vaultError = false;
+      // Garante a cópia de recuperação da chave do banco.
+      final l = local;
+      if (phrase != null &&
+          l != null &&
+          !await (await l.recoveryFile()).exists()) {
+        await l.saveRecovery(phrase);
+      }
+    } on Object {
+      vaultError = true;
+    }
+  }
+
+  /// Cria ou troca a frase de criptografia e já sincroniza. Lança
+  /// [ArgumentError] se a frase for curta.
+  Future<void> setPhrase(String phrase) async {
+    await repo.cipher!.setPhrase(phrase);
+    await repo.phraseChanged();
+    await local?.saveRecovery(phrase);
+    hasPhrase = true;
+    vaultError = false;
+    error = null;
+    notifyListeners();
+    await sync();
   }
 
   /// Troca a pasta (ou desliga, com `null`) e já sincroniza. Escolher uma

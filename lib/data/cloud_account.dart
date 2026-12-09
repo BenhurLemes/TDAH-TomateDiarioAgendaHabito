@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 
 import 'attachment_store.dart';
 import 'database.dart';
+import 'secret_store.dart';
 import 'sync_repository.dart';
 
 /// Comando SQL que cria a tabela da sincronização no Supabase.
@@ -80,14 +81,23 @@ create policy "tdah_anexos_dono" on storage.objects
 /// aparelhos pela tabela `tdah_sync`.
 ///
 /// Fala direto com a API do Supabase (Auth e REST), sem SDK. Guarda no banco
-/// local só o endereço, a chave pública, o e-mail e o "refresh token" (nunca
-/// a senha). O token de acesso fica só na memória e é renovado sozinho.
+/// local (criptografado) o endereço, a chave pública, o e-mail e o "refresh
+/// token"; a senha ("Manter conectado") fica no cofre do sistema. O token de
+/// acesso fica só na memória e é renovado sozinho.
 class CloudAccount implements SyncTransport {
-  CloudAccount(this._db, {http.Client? client, DateTime Function()? clock})
-    : _client = client ?? http.Client(),
-      _clock = clock ?? DateTime.now;
+  CloudAccount(
+    this._db, {
+    http.Client? client,
+    DateTime Function()? clock,
+    this.secrets,
+  }) : _client = client ?? http.Client(),
+       _clock = clock ?? DateTime.now;
 
   final AppDatabase _db;
+
+  /// Cofre do sistema para a senha ("Manter conectado"). Nulo = guarda no
+  /// banco local (só nos testes).
+  final SecretStore? secrets;
   final http.Client _client;
   final DateTime Function() _clock;
 
@@ -190,7 +200,7 @@ class CloudAccount implements SyncTransport {
     await _db.setSetting(_apiKeyKey, key);
     await _db.setSetting(_emailKey, email.trim());
     await _db.setSetting(_rememberKey, remember ? '1' : '0');
-    await _db.setSetting(_passwordKey, remember ? password : null);
+    await _setPassword(remember ? password : null);
     await _saveSession(body);
     _seen.clear();
     _lastSent = null;
@@ -233,7 +243,7 @@ class CloudAccount implements SyncTransport {
     final token = _accessToken;
     _memoryRefresh = null;
     await _db.setSetting(_refreshKey, null);
-    await _db.setSetting(_passwordKey, null);
+    await _setPassword(null);
     await _db.setSetting(_userKey, null);
     _accessToken = null;
     _accessExpiresAt = null;
@@ -257,6 +267,40 @@ class CloudAccount implements SyncTransport {
   // ---------------------------------------------------------------------
   // SyncTransport
   // ---------------------------------------------------------------------
+
+  /// Senha salva ("Manter conectado"): no cofre do sistema.
+  Future<String?> _password() async {
+    final vault = secrets;
+    if (vault == null) return _db.getSetting(_passwordKey);
+    try {
+      return await vault.read(_passwordKey);
+    } on Object {
+      return null; // Cofre indisponível: pede para entrar de novo.
+    }
+  }
+
+  Future<void> _setPassword(String? password) async {
+    final vault = secrets;
+    if (vault == null) return _db.setSetting(_passwordKey, password);
+    // Versões antigas guardavam a senha no banco: some de lá.
+    await _db.setSetting(_passwordKey, null);
+    try {
+      if (password == null) {
+        await vault.delete(_passwordKey);
+      } else {
+        await vault.write(_passwordKey, password);
+      }
+    } on Object {
+      // Sem cofre a senha não fica salva: se a sessão vencer, entra de novo.
+    }
+  }
+
+  /// Leva a senha que versões antigas deixaram no banco para o cofre.
+  Future<void> moveOldPassword() async {
+    if (secrets == null) return;
+    final old = await _db.getSetting(_passwordKey);
+    if (old != null) await _setPassword(old);
+  }
 
   /// Corpo da resposta sempre como UTF-8 (emojis e acentos do diário), mesmo
   /// se o servidor não disser o `charset`.
@@ -517,7 +561,7 @@ class CloudAccount implements SyncTransport {
         // Sessão revogada ou vencida. Com "Manter conectado", entra de novo
         // sozinho com a senha salva.
         final email = await _db.getSetting(_emailKey);
-        final password = await _db.getSetting(_passwordKey);
+        final password = await _password();
         if (email != null && password != null) {
           try {
             await _saveSession(
