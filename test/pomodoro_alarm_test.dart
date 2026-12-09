@@ -5,23 +5,25 @@ import 'package:tdah_app/data/database.dart';
 import 'package:tdah_app/data/pomodoro_repository.dart';
 import 'package:tdah_app/data/reminder_repository.dart';
 import 'package:tdah_app/data/task_repository.dart';
+import 'package:tdah_app/data/tone_repository.dart';
 import 'package:tdah_app/features/pomodoro/pomodoro_alarm.dart';
 import 'package:tdah_app/features/pomodoro/pomodoro_controller.dart';
+import 'package:tdah_app/features/tones/tone_player.dart';
 
 import 'notification_controller_test.dart' show FakeNotifier;
 
 /// Som de mentira: só marca se está tocando.
 class FakeSound extends AlarmSound {
   var playing = false;
-  bool? appTone;
+  String? file;
 
   @override
   bool get isPlaying => playing;
 
   @override
-  void start({bool appTone = true}) {
+  void start({String? file}) {
     playing = true;
-    this.appTone = appTone;
+    this.file = file;
   }
 
   @override
@@ -112,18 +114,12 @@ void main() {
       endsAt: DateTime(2026, 12, 1, 9, 25),
       settings: const PomodoroSettings(),
       blocksInCycle: 0,
+      tone: jazzTone,
     );
-    // Padrão: toque do app.
-    expect(list.map((r) => r.channel).toSet(), {ReminderChannel.alarmeToque});
-    final system = ReminderRepository.planPomodoro(
-      phase: PomodoroPhase.foco,
-      endsAt: DateTime(2026, 12, 1, 9, 25),
-      settings: const PomodoroSettings(appTone: false),
-      blocksInCycle: 0,
-    );
-    expect(system.map((r) => r.channel).toSet(), {ReminderChannel.alarme});
+    expect(list.map((r) => r.channel).toSet(), {ReminderChannel.alarme});
+    // O toque escolhido vai junto em cada aviso.
+    expect(list.map((r) => r.tone).toSet(), {jazzTone});
     expect(ReminderChannel.alarme.isAlarm, isTrue);
-    expect(ReminderChannel.alarmeToque.isAlarm, isTrue);
     expect(ReminderChannel.pomodoro.isAlarm, isFalse);
     final off = ReminderRepository.planPomodoro(
       phase: PomodoroPhase.foco,
@@ -134,29 +130,34 @@ void main() {
     expect(off.map((r) => r.channel).toSet(), {ReminderChannel.pomodoro});
   });
 
-  test('toque do app: padrão ligado, salva e lê de volta', () {
-    expect(const PomodoroSettings().appTone, isTrue);
-    const off = PomodoroSettings(appTone: false);
-    expect(PomodoroSettings.fromJson(off.toJson()), off);
-    // Ajustes salvos antes do toque existir: fica com o toque do app.
-    expect(PomodoroSettings.fromJson({'alarme': true}).appTone, isTrue);
-  });
-
-  test('alarme passa ao som se é o toque do app ou o do sistema', () async {
+  test('alarme passa ao som o arquivo do toque escolhido', () async {
     final db = AppDatabase(NativeDatabase.memory());
     var now = DateTime(2026, 12, 1, 9);
     final tasks = TaskRepository(db, clock: () => now);
-    final repo = PomodoroRepository(db, tasks);
-    await repo.saveSettings(const PomodoroSettings(appTone: false));
-    final pomodoro = PomodoroController(repo, clock: () => now);
+    final pomodoro = PomodoroController(
+      PomodoroRepository(db, tasks),
+      clock: () => now,
+    );
     await pomodoro.load();
     final sound = FakeSound();
-    final alarm = PomodoroAlarm(pomodoro, sound: sound, clock: () => now)
-      ..start(watchLifecycle: false);
+    String? file = '/toques/meu.mp3';
+    final alarm = PomodoroAlarm(
+      pomodoro,
+      sound: sound,
+      toneFile: () => file,
+      clock: () => now,
+    )..start(watchLifecycle: false);
     pomodoro.startFocus();
     now = now.add(const Duration(minutes: 25));
     pomodoro.tick();
-    expect(sound.appTone, isFalse);
+    expect(sound.file, '/toques/meu.mp3');
+    pomodoro.dismissAlarm();
+    // Som do sistema: nada de arquivo.
+    file = null;
+    now = now.add(const Duration(minutes: 5));
+    pomodoro.tick();
+    expect(sound.playing, isTrue);
+    expect(sound.file, isNull);
     pomodoro.stop();
     alarm.dispose();
     await pomodoro.flush();

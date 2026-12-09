@@ -32,7 +32,6 @@ class PomodoroSettings {
     this.blocksBeforeLongBreak = 4,
     this.alarm = true,
     this.autoFloat = true,
-    this.appTone = true,
   });
 
   final int focusMinutes;
@@ -50,10 +49,6 @@ class PomodoroSettings {
   /// Linux) com o pomodoro correndo, o cronômetro fica numa janela
   /// flutuante por cima de tudo.
   final bool autoFloat;
-
-  /// O alarme toca o toque próprio do app (`assets/som/toque_tdah.wav`, um
-  /// jazz calmo de uns 25 s em loop). Desligado, usa o som de alarme do sistema.
-  final bool appTone;
 
   /// Tempos próprios de uma task, como ficam no banco ("50/10/20").
   String get taskTimesText =>
@@ -96,7 +91,6 @@ class PomodoroSettings {
     int? blocksBeforeLongBreak,
     bool? alarm,
     bool? autoFloat,
-    bool? appTone,
   }) => PomodoroSettings(
     focusMinutes: focusMinutes ?? this.focusMinutes,
     shortBreakMinutes: shortBreakMinutes ?? this.shortBreakMinutes,
@@ -104,7 +98,6 @@ class PomodoroSettings {
     blocksBeforeLongBreak: blocksBeforeLongBreak ?? this.blocksBeforeLongBreak,
     alarm: alarm ?? this.alarm,
     autoFloat: autoFloat ?? this.autoFloat,
-    appTone: appTone ?? this.appTone,
   );
 
   Map<String, Object?> toJson() => {
@@ -114,7 +107,6 @@ class PomodoroSettings {
     'blocos': blocksBeforeLongBreak,
     'alarme': alarm,
     'flutuarAoSair': autoFloat,
-    'toqueDoApp': appTone,
   };
 
   factory PomodoroSettings.fromJson(Map<String, Object?> j) {
@@ -127,7 +119,6 @@ class PomodoroSettings {
       blocksBeforeLongBreak: read('blocos', d.blocksBeforeLongBreak),
       alarm: (j['alarme'] as bool?) ?? d.alarm,
       autoFloat: (j['flutuarAoSair'] as bool?) ?? d.autoFloat,
-      appTone: (j['toqueDoApp'] as bool?) ?? d.appTone,
     );
   }
 
@@ -139,8 +130,7 @@ class PomodoroSettings {
       other.longBreakMinutes == longBreakMinutes &&
       other.blocksBeforeLongBreak == blocksBeforeLongBreak &&
       other.alarm == alarm &&
-      other.autoFloat == autoFloat &&
-      other.appTone == appTone;
+      other.autoFloat == autoFloat;
 
   @override
   int get hashCode => Object.hash(
@@ -150,7 +140,6 @@ class PomodoroSettings {
     blocksBeforeLongBreak,
     alarm,
     autoFloat,
-    appTone,
   );
 }
 
