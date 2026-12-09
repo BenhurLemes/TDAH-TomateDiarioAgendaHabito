@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/database.dart';
@@ -6,6 +8,7 @@ import '../../data/task_repository.dart';
 import '../../ui/app_theme.dart';
 import '../../ui/widgets.dart';
 import 'floating_window.dart';
+import 'pomodoro_alarm.dart';
 import 'pomodoro_controller.dart';
 
 /// "12:05" a partir de uma duração (arredonda para cima: 0,4 s mostra 0:01).
@@ -710,6 +713,30 @@ class _SettingsDialog extends StatefulWidget {
 
 class _SettingsDialogState extends State<_SettingsDialog> {
   late PomodoroSettings _s = widget.initial;
+  final _preview = TonePreview();
+  var _previewing = false;
+
+  @override
+  void dispose() {
+    unawaited(_preview.stop());
+    super.dispose();
+  }
+
+  void _togglePreview() {
+    if (_previewing) {
+      unawaited(_preview.stop());
+      setState(() => _previewing = false);
+      return;
+    }
+    setState(() => _previewing = true);
+    unawaited(
+      _preview.play(
+        onDone: () {
+          if (mounted) setState(() => _previewing = false);
+        },
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -768,6 +795,29 @@ class _SettingsDialogState extends State<_SettingsDialog> {
               value: _s.alarm,
               onChanged: (v) => setState(() => _s = _s.copyWith(alarm: v)),
             ),
+            if (_s.alarm)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Toque do app'),
+                subtitle: Text(
+                  _s.appTone
+                      ? 'Um groove de uns 15 s em loop, feito só para o app.'
+                      : 'Usa o som de alarme do sistema.',
+                ),
+                value: _s.appTone,
+                onChanged: (v) => setState(() => _s = _s.copyWith(appTone: v)),
+              ),
+            if (_s.alarm && _s.appTone)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: _togglePreview,
+                  icon: Icon(
+                    _previewing ? Icons.stop_rounded : Icons.play_arrow_rounded,
+                  ),
+                  label: Text(_previewing ? 'Parar' : 'Ouvir o toque'),
+                ),
+              ),
             if (widget.pipAvailable)
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
@@ -790,6 +840,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
             () => _s = const PomodoroSettings().copyWith(
               alarm: _s.alarm,
               autoFloat: _s.autoFloat,
+              appTone: _s.appTone,
             ),
           ),
           child: const Text('Padrão'),

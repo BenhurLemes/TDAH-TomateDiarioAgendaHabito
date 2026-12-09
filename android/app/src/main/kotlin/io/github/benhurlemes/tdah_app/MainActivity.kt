@@ -4,6 +4,7 @@ import android.app.NotificationManager
 import android.app.PictureInPictureParams
 import android.content.Intent
 import android.content.res.Configuration
+import android.media.MediaPlayer
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
@@ -17,6 +18,9 @@ import java.io.File
 class MainActivity : FlutterActivity() {
     /** Canal da janela flutuante (picture-in-picture) e do alarme. */
     private var janela: MethodChannel? = null
+
+    /** Prévia do toque do alarme (Foco > ⚙ > Ouvir). */
+    private var previa: MediaPlayer? = null
 
     /** Entrar sozinho na janelinha ao sair do app (pomodoro contando). */
     private var pipAutomatico = false
@@ -130,6 +134,25 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+        // Prévia do toque do alarme, no volume de mídia.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "tdah/som")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "ouvirToque" -> {
+                        pararPrevia()
+                        previa = MediaPlayer.create(this, R.raw.toque_tdah)?.also {
+                            it.setOnCompletionListener { pararPrevia() }
+                            it.start()
+                        }
+                        result.success(previa != null)
+                    }
+                    "pararToque" -> {
+                        pararPrevia()
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
         // Atualização: abre o instalador do Android com o APK baixado do GitHub.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "tdah/atualizacao")
             .setMethodCallHandler { call, result ->
@@ -158,6 +181,16 @@ class MainActivity : FlutterActivity() {
                     result.error("instalar", e.message, null)
                 }
             }
+    }
+
+    private fun pararPrevia() {
+        previa?.release()
+        previa = null
+    }
+
+    override fun onDestroy() {
+        pararPrevia()
+        super.onDestroy()
     }
 
     /** Quadros: abre um anexo de cartão com o app que o Android escolher. */
