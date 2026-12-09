@@ -19,6 +19,10 @@ struct _MyApplication {
   // Minimizar ou fechar vira janela flutuante (pomodoro correndo).
   gboolean flutuar_ao_sair;
   gboolean antes_maximizada;
+  // Fixada: fundo transparente e o mouse atravessa, menos no botão de
+  // desfixar.
+  gboolean fixada;
+  FlView* view;
   gint antes_x, antes_y, antes_largura, antes_altura;
 };
 
@@ -28,6 +32,45 @@ G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 static void first_frame_cb(MyApplication* self, FlView* view) {
   if (self->start_hidden) return;
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
+}
+
+// Só a área do botão de desfixar recebe cliques; o resto passa para o que
+// está atrás (região de entrada da janela; vale no X11 e no Wayland).
+static void area_clicavel(MyApplication* self, const cairo_rectangle_int_t* r) {
+  GdkWindow* gdk =
+      self->window != nullptr ? gtk_widget_get_window(GTK_WIDGET(self->window))
+                              : nullptr;
+  if (gdk == nullptr) return;
+  if (r == nullptr) {
+    gdk_window_input_shape_combine_region(gdk, nullptr, 0, 0);
+    return;
+  }
+  cairo_region_t* regiao = cairo_region_create_rectangle(r);
+  gdk_window_input_shape_combine_region(gdk, regiao, 0, 0);
+  cairo_region_destroy(regiao);
+}
+
+// Fixar: a janela perde a moldura, o fundo fica transparente (o Flutter
+// pinta o cronômetro meio transparente por cima) e o mouse atravessa ela.
+static void fixar(MyApplication* self, gboolean ligar) {
+  GtkWindow* w = self->window;
+  if (w == nullptr || ligar == self->fixada) return;
+  if (ligar && !self->flutuando) return;
+  GdkRGBA fundo;
+  gdk_rgba_parse(&fundo, ligar ? "rgba(0,0,0,0)" : "#000000");
+  if (self->view != nullptr) {
+    fl_view_set_background_color(self->view, &fundo);
+    gtk_widget_queue_draw(GTK_WIDGET(self->view));
+  }
+  gtk_window_set_decorated(w, !ligar);
+  if (ligar) {
+    // Nada clicável até o Flutter dizer onde ficou o botão.
+    cairo_rectangle_int_t nada = {0, 0, 0, 0};
+    area_clicavel(self, &nada);
+  } else {
+    area_clicavel(self, nullptr);
+  }
+  self->fixada = ligar;
 }
 
 // Cronômetro flutuante: janela pequena e sempre por cima das outras. No
@@ -55,6 +98,7 @@ static void flutuar(MyApplication* self, gboolean ligar) {
       }
     }
   } else {
+    fixar(self, FALSE);
     gtk_window_set_keep_above(w, FALSE);
     gtk_window_resize(w, self->antes_largura, self->antes_altura);
     gtk_window_move(w, self->antes_x, self->antes_y);
@@ -75,6 +119,33 @@ static void janela_cb(FlMethodChannel* channel, FlMethodCall* call,
     flutuar(self, ligar);
     g_autoptr(FlValue) ok = fl_value_new_bool(TRUE);
     fl_method_call_respond_success(call, ok, nullptr);
+  } else if (g_strcmp0(metodo, "fixar") == 0) {
+    FlValue* args = fl_method_call_get_args(call);
+    FlValue* v = args != nullptr && fl_value_get_type(args) == FL_VALUE_TYPE_MAP
+                     ? fl_value_lookup_string(args, "ligar")
+                     : nullptr;
+    gboolean ligar = v != nullptr && fl_value_get_type(v) == FL_VALUE_TYPE_BOOL &&
+                     fl_value_get_bool(v);
+    fixar(self, ligar);
+    g_autoptr(FlValue) ok = fl_value_new_bool(self->fixada == ligar);
+    fl_method_call_respond_success(call, ok, nullptr);
+  } else if (g_strcmp0(metodo, "areaClicavel") == 0) {
+    FlValue* args = fl_method_call_get_args(call);
+    if (self->fixada && args != nullptr &&
+        fl_value_get_type(args) == FL_VALUE_TYPE_MAP) {
+      auto numero = [args](const char* chave) {
+        FlValue* v = fl_value_lookup_string(args, chave);
+        return v != nullptr && fl_value_get_type(v) == FL_VALUE_TYPE_FLOAT
+                   ? fl_value_get_float(v)
+                   : 0.0;
+      };
+      cairo_rectangle_int_t r = {
+          static_cast<int>(numero("x")), static_cast<int>(numero("y")),
+          static_cast<int>(numero("largura") + 0.5),
+          static_cast<int>(numero("altura") + 0.5)};
+      area_clicavel(self, &r);
+    }
+    fl_method_call_respond_success(call, nullptr, nullptr);
   } else if (g_strcmp0(metodo, "flutuarAoSair") == 0) {
     FlValue* args = fl_method_call_get_args(call);
     self->flutuar_ao_sair = args != nullptr &&
@@ -181,7 +252,15 @@ static void my_application_activate(GApplication* application) {
   fl_dart_project_set_dart_entrypoint_arguments(
       project, self->dart_entrypoint_arguments);
 
+  // Fundo com transparência (para a janelinha fixada do pomodoro): a janela
+  // não pinta o próprio fundo e usa cores com alfa quando a tela permite.
+  GdkScreen* tela = gtk_window_get_screen(window);
+  GdkVisual* rgba = tela != nullptr ? gdk_screen_get_rgba_visual(tela) : nullptr;
+  if (rgba != nullptr) gtk_widget_set_visual(GTK_WIDGET(window), rgba);
+  gtk_widget_set_app_paintable(GTK_WIDGET(window), TRUE);
+
   FlView* view = fl_view_new(project);
+  self->view = view;
   GdkRGBA background_color;
   // Background defaults to black, override it here if necessary, e.g. #00000000
   // for transparent.

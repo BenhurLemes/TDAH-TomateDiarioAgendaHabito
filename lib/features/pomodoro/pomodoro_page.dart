@@ -29,6 +29,26 @@ class PomodoroPage extends StatelessWidget {
   /// Janela flutuante (fixar o cronômetro por cima dos outros apps).
   final FloatingWindow? floating;
 
+  Future<void> _pinOnAndroid(BuildContext context, FloatingWindow f) async {
+    final scheme = Theme.of(context).colorScheme;
+    final messenger = ScaffoldMessenger.of(context);
+    final r = await f.pin(
+      background: scheme.surface.toARGB32(),
+      foreground: scheme.onSurface.toARGB32(),
+      label: pinLabel(controller),
+      clock: formatClock(controller.remaining),
+    );
+    final msg = switch (r) {
+      PinResult.ok => null,
+      PinResult.needsPermission =>
+        'Ligue "Sobrepor a outros apps" para o TDAH e toque em fixar de novo.',
+      PinResult.failed => 'Não deu para fixar o cronômetro.',
+    };
+    if (msg != null) {
+      messenger.showSnackBar(timedSnackBar(content: Text(msg)));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -40,6 +60,25 @@ class PomodoroPage extends StatelessWidget {
               tooltip: 'Janela flutuante (cronômetro por cima de tudo)',
               icon: const Icon(Icons.picture_in_picture_alt),
               onPressed: f.enter,
+            ),
+          // Android: fixar fica aqui (a janelinha do sistema não tem
+          // botões do app). No computador fica na própria janelinha.
+          if (floating case final f? when f.isAndroid && f.canPin)
+            ListenableBuilder(
+              listenable: f,
+              builder: (context, _) => f.isPinned
+                  ? IconButton(
+                      tooltip: 'Desfixar o cronômetro',
+                      icon: const Icon(Icons.push_pin),
+                      onPressed: f.unpin,
+                    )
+                  : IconButton(
+                      tooltip:
+                          'Fixar na tela (meio transparente, o toque '
+                          'passa para trás)',
+                      icon: const Icon(Icons.push_pin_outlined),
+                      onPressed: () => _pinOnAndroid(context, f),
+                    ),
             ),
           IconButton(
             tooltip: 'Tempos padrão e ajustes do pomodoro',

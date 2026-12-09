@@ -40,6 +40,32 @@ bool FlutterWindow::OnCreate() {
           const auto* ligar = std::get_if<bool>(call.arguments());
           Flutuar(ligar != nullptr && *ligar);
           result->Success(flutter::EncodableValue(true));
+        } else if (call.method_name() == "fixar") {
+          bool ligar = false;
+          if (const auto* mapa =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = mapa->find(flutter::EncodableValue("ligar"));
+            if (it != mapa->end()) {
+              if (const auto* v = std::get_if<bool>(&it->second)) ligar = *v;
+            }
+          }
+          Fixar(ligar);
+          result->Success(flutter::EncodableValue(fixada_ == ligar));
+        } else if (call.method_name() == "areaClicavel") {
+          if (const auto* mapa =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto numero = [mapa](const char* chave) {
+              auto it = mapa->find(flutter::EncodableValue(chave));
+              if (it == mapa->end()) return 0.0;
+              const auto* v = std::get_if<double>(&it->second);
+              return v != nullptr ? *v : 0.0;
+            };
+            const double x = numero("x"), y = numero("y");
+            area_clicavel_ = {static_cast<LONG>(x), static_cast<LONG>(y),
+                              static_cast<LONG>(x + numero("largura")),
+                              static_cast<LONG>(y + numero("altura"))};
+          }
+          result->Success();
         } else if (call.method_name() == "flutuarAoSair") {
           const auto* ligar = std::get_if<bool>(call.arguments());
           flutuar_ao_sair_ = ligar != nullptr && *ligar;
@@ -84,11 +110,69 @@ void FlutterWindow::Flutuar(bool ligar) {
     const int y = mi.rcWork.bottom - altura - margem;
     SetWindowPos(hwnd, HWND_TOPMOST, x, y, largura, altura, SWP_SHOWWINDOW);
   } else {
+    Fixar(false);
     SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0,
                  SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
     SetWindowPlacement(hwnd, &antes_);
   }
   flutuando_ = ligar;
+}
+
+// Id do relógio que confere onde está o mouse com a janela fixada.
+static constexpr UINT_PTR kRelogioFixada = 0x7DA4;
+
+// Fixar: a janela inteira fica meio transparente (janela "layered") e sem
+// barra de título; o mouse atravessa ela (WS_EX_TRANSPARENT), menos quando
+// está em cima do botão de desfixar. O Windows não deixa uma janela pegar
+// cliques só numa parte e passar o resto para outro programa, por isso um
+// relógio curto liga e desliga o "atravessar" conforme o mouse anda.
+void FlutterWindow::Fixar(bool ligar) {
+  HWND hwnd = GetHandle();
+  if (hwnd == nullptr || ligar == fixada_) return;
+  if (ligar && !flutuando_) return;
+  const LONG_PTR ex = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
+  if (ligar) {
+    RECT r;
+    GetWindowRect(hwnd, &r);
+    estilo_antes_ = static_cast<LONG>(GetWindowLongPtr(hwnd, GWL_STYLE));
+    SetWindowLongPtr(hwnd, GWL_STYLE,
+                     estilo_antes_ & ~(WS_CAPTION | WS_THICKFRAME));
+    SetWindowLongPtr(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED | WS_EX_TRANSPARENT);
+    SetLayeredWindowAttributes(hwnd, 0, 150, LWA_ALPHA);
+    area_clicavel_ = {0, 0, 0, 0};
+    SetWindowPos(hwnd, HWND_TOPMOST, r.left, r.top, r.right - r.left,
+                 r.bottom - r.top, SWP_FRAMECHANGED | SWP_NOACTIVATE);
+    SetTimer(hwnd, kRelogioFixada, 50, nullptr);
+  } else {
+    KillTimer(hwnd, kRelogioFixada);
+    SetWindowLongPtr(hwnd, GWL_EXSTYLE,
+                     ex & ~(WS_EX_LAYERED | WS_EX_TRANSPARENT));
+    if (estilo_antes_ != 0) SetWindowLongPtr(hwnd, GWL_STYLE, estilo_antes_);
+    SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED);
+    RedrawWindow(hwnd, nullptr, nullptr,
+                 RDW_ERASE | RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN);
+  }
+  fixada_ = ligar;
+}
+
+void FlutterWindow::AtualizarAtravessar() {
+  HWND hwnd = GetHandle();
+  if (hwnd == nullptr || !fixada_) return;
+  POINT p;
+  if (!GetCursorPos(&p)) return;
+  // A área vem em pixels lógicos a partir do canto da parte desenhada pelo
+  // Flutter (sem barra de título, é a janela toda).
+  ScreenToClient(hwnd, &p);
+  const double escala = FlutterDesktopGetDpiForHWND(hwnd) / 96.0;
+  const RECT& a = area_clicavel_;
+  const bool no_botao = a.right > a.left && p.x >= a.left * escala &&
+                        p.x < a.right * escala && p.y >= a.top * escala &&
+                        p.y < a.bottom * escala;
+  const LONG_PTR ex = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
+  const LONG_PTR novo =
+      no_botao ? (ex & ~WS_EX_TRANSPARENT) : (ex | WS_EX_TRANSPARENT);
+  if (novo != ex) SetWindowLongPtr(hwnd, GWL_EXSTYLE, novo);
 }
 
 // Alarme: traz a janela para a frente (mesmo minimizada).
@@ -129,6 +213,10 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
        message == WM_CLOSE)) {
     Flutuar(true);
     if (janela_) janela_->InvokeMethod("flutuou", nullptr);
+    return 0;
+  }
+  if (message == WM_TIMER && wparam == kRelogioFixada) {
+    AtualizarAtravessar();
     return 0;
   }
   // Give Flutter, including plugins, an opportunity to handle window messages.
