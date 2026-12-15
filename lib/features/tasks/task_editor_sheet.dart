@@ -11,24 +11,59 @@ import '../agenda/recurrence_picker.dart';
 import '../pomodoro/pomodoro_page.dart' show showPomodoroTimesDialog;
 import '../pomodoro/pomodoro_scope.dart';
 import '../tags/tag_widgets.dart';
+import 'title_clash_dialog.dart';
 
 /// O que aconteceu no editor.
 enum EditorResult { saved, deleted }
 
 /// Abre o editor de task (nova se [task] for nulo).
+///
+/// Se, ao salvar, o nome bater com uma task que já existe e o usuário
+/// escolher abri-la, o editor troca para ela. Aí o resultado volta como
+/// `saved` (nada de "desfazer" da task de antes) e, se a outra for apagada,
+/// o aviso com "Desfazer" sai daqui mesmo.
 Future<EditorResult?> showTaskEditor(
   BuildContext context,
   TaskRepository repo, {
   Task? task,
   DateTime? initialDue,
-}) {
-  return showModalBottomSheet<EditorResult>(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    builder: (_) =>
-        TaskEditorSheet(repo: repo, task: task, initialDue: initialDue),
-  );
+}) async {
+  var current = task;
+  var due = initialDue;
+  var switched = false;
+  while (true) {
+    final result = await showModalBottomSheet<Object>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) =>
+          TaskEditorSheet(repo: repo, task: current, initialDue: due),
+    );
+    if (result is TitleOpen && context.mounted) {
+      final fresh = await repo.getById(result.task.id);
+      if (fresh == null || !context.mounted) return null;
+      current = fresh;
+      due = null;
+      switched = true;
+      continue;
+    }
+    if (!switched || result is! EditorResult) return result as EditorResult?;
+    if (result == EditorResult.deleted && context.mounted) {
+      final deleted = current!;
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        timedSnackBar(
+          content: const Text('Task apagada'),
+          action: SnackBarAction(
+            label: 'Desfazer',
+            onPressed: () => repo.restore(deleted),
+          ),
+        ),
+      );
+    }
+    return EditorResult.saved;
+  }
 }
 
 class TaskEditorSheet extends StatefulWidget {
@@ -158,6 +193,26 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
     final title = _title.text.trim();
     if (title.isEmpty) return;
     final t = widget.task;
+    // Nome igual ou parecido com outra task: pergunta antes (ao criar, ou
+    // ao renomear para outro nome).
+    if (t == null || normalizeTaskTitle(t.title) != normalizeTaskTitle(title)) {
+      final check = await checkTaskTitle(
+        context,
+        widget.repo,
+        title,
+        exceptId: t?.id,
+      );
+      if (!mounted) return;
+      switch (check) {
+        case TitleOk():
+          break;
+        case TitleBack():
+          return;
+        case TitleOpen():
+          Navigator.pop(context, check);
+          return;
+      }
+    }
     final recurrence = _recurrence?.copyWith(paused: _paused);
     final int id;
     if (t == null) {

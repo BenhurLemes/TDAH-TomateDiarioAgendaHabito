@@ -6,6 +6,7 @@ import '../../ui/app_theme.dart';
 import '../../ui/widgets.dart';
 import 'task_editor_sheet.dart';
 import 'task_tile.dart';
+import 'title_clash_dialog.dart';
 
 class TaskListPage extends StatefulWidget {
   const TaskListPage({super.key, required this.repo});
@@ -573,7 +574,20 @@ class _QuickAddBarState extends State<_QuickAddBar> {
   Future<void> _add() async {
     final title = _controller.text.trim();
     if (title.isEmpty) return;
-    await widget.repo.add(title: title, dueAt: _defaultDue());
+    final due = _defaultDue();
+    final check = await checkTaskTitle(context, widget.repo, title);
+    if (!mounted) return;
+    switch (check) {
+      case TitleOk():
+        await widget.repo.add(title: title, dueAt: due);
+      case TitleBack():
+        _focus.requestFocus();
+        return;
+      case TitleOpen(:final task):
+        _controller.clear();
+        await showTaskEditor(context, widget.repo, task: task);
+        return;
+    }
     _controller.clear();
     _focus.requestFocus();
   }
