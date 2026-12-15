@@ -7,13 +7,29 @@ import '../../ui/widgets.dart';
 import 'task_editor_sheet.dart';
 import 'task_tile.dart';
 
-class TaskListPage extends StatelessWidget {
+class TaskListPage extends StatefulWidget {
   const TaskListPage({super.key, required this.repo});
 
   final TaskRepository repo;
 
   @override
+  State<TaskListPage> createState() => _TaskListPageState();
+}
+
+class _TaskListPageState extends State<TaskListPage> {
+  late final Stream<bool> _grouped = widget.repo.watchGroupByTag();
+
+  TaskRepository get repo => widget.repo;
+
+  @override
   Widget build(BuildContext context) {
+    return StreamBuilder<bool>(
+      stream: _grouped,
+      builder: (context, snap) => _build(context, snap.data ?? false),
+    );
+  }
+
+  Widget _build(BuildContext context, bool grouped) {
     return DefaultTabController(
       length: TaskFilter.values.length,
       child: Builder(
@@ -21,6 +37,17 @@ class TaskListPage extends StatelessWidget {
           return Scaffold(
             appBar: AppBar(
               title: const Text('Tasks'),
+              actions: [
+                IconButton(
+                  isSelected: grouped,
+                  tooltip: grouped
+                      ? 'Voltar para a lista normal'
+                      : 'Organizar por tag',
+                  icon: const Icon(Icons.label_outline),
+                  selectedIcon: const Icon(Icons.label),
+                  onPressed: () => repo.setGroupByTag(!grouped),
+                ),
+              ],
               bottom: TabBar(
                 tabs: [
                   for (final f in TaskFilter.values)
@@ -38,7 +65,7 @@ class TaskListPage extends StatelessWidget {
                   child: TabBarView(
                     children: [
                       for (final f in TaskFilter.values)
-                        _TaskListView(repo: repo, filter: f),
+                        _TaskListView(repo: repo, filter: f, grouped: grouped),
                     ],
                   ),
                 ),
@@ -75,10 +102,17 @@ class _TodayTabLabel extends StatelessWidget {
 }
 
 class _TaskListView extends StatefulWidget {
-  const _TaskListView({required this.repo, required this.filter});
+  const _TaskListView({
+    required this.repo,
+    required this.filter,
+    this.grouped = false,
+  });
 
   final TaskRepository repo;
   final TaskFilter filter;
+
+  /// Organizada por tag (e por importância dentro de cada tag).
+  final bool grouped;
 
   @override
   State<_TaskListView> createState() => _TaskListViewState();
@@ -87,6 +121,9 @@ class _TaskListView extends StatefulWidget {
 class _TaskListViewState extends State<_TaskListView>
     with AutomaticKeepAliveClientMixin {
   late final Stream<List<TaskItem>> _stream = widget.repo.watchItems(
+    widget.filter,
+  );
+  late final Stream<List<TaskTagGroup>> _groups = widget.repo.watchByTag(
     widget.filter,
   );
 
@@ -171,9 +208,58 @@ class _TaskListViewState extends State<_TaskListView>
     ]);
   }
 
+  static const _padding = EdgeInsets.fromLTRB(
+    Space.lg,
+    Space.md,
+    Space.lg,
+    Space.sm,
+  );
+
+  /// Lista por tag: um título por tag e, dentro, as tasks da mais
+  /// importante para a menos (sem arrastar; a ordem é a da importância).
+  Widget _buildGrouped(BuildContext context) {
+    return StreamBuilder<List<TaskTagGroup>>(
+      stream: _groups,
+      builder: (context, snap) {
+        if (!snap.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final groups = snap.data!;
+        if (groups.isEmpty) return _EmptyState(filter: widget.filter);
+        final rows = <Widget>[];
+        for (final (gi, g) in groups.indexed) {
+          rows.add(
+            _TagHeader(tag: g.tag, count: g.items.length, first: gi == 0),
+          );
+          TaskPriority? last;
+          for (final item in g.items) {
+            final p = item.task.priority;
+            if (p != last) {
+              rows.add(_PriorityLabel(priority: p));
+              last = p;
+            }
+            rows.add(
+              _TaskBranch(
+                key: ValueKey('${g.tag?.id}-${item.task.id}'),
+                repo: widget.repo,
+                item: item,
+                depth: 0,
+                onToggle: _toggle,
+                onDelete: _delete,
+                onEdit: _edit,
+              ),
+            );
+          }
+        }
+        return ListView(padding: _padding, children: rows);
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    if (widget.grouped) return _buildGrouped(context);
     return StreamBuilder<List<TaskItem>>(
       stream: _stream,
       builder: (context, snap) {
@@ -182,12 +268,7 @@ class _TaskListViewState extends State<_TaskListView>
         }
         final items = identical(snap.data, _orderBase) ? _order! : snap.data!;
         if (items.isEmpty) return _EmptyState(filter: widget.filter);
-        const padding = EdgeInsets.fromLTRB(
-          Space.lg,
-          Space.md,
-          Space.lg,
-          Space.sm,
-        );
+        const padding = _padding;
         Widget branch(int i) => _TaskBranch(
           key: ValueKey(items[i].task.id),
           repo: widget.repo,
@@ -354,6 +435,79 @@ class _TaskBranchState extends State<_TaskBranch> {
           },
         ),
       ],
+    );
+  }
+}
+
+/// Título de um grupo da lista por tag: bolinha com a cor da tag, nome e
+/// quantas tasks tem.
+class _TagHeader extends StatelessWidget {
+  const _TagHeader({
+    required this.tag,
+    required this.count,
+    this.first = false,
+  });
+
+  final Tag? tag;
+  final int count;
+  final bool first;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final tag = this.tag;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        Space.xs,
+        first ? Space.xs : Space.lg,
+        Space.xs,
+        Space.xs,
+      ),
+      child: Row(
+        children: [
+          Icon(
+            tag == null ? Icons.label_off_outlined : Icons.label,
+            size: 18,
+            // Cor escolhida pelo usuário para a tag (dado, não cor do tema).
+            color: tag == null ? scheme.onSurfaceVariant : Color(tag.color),
+          ),
+          const SizedBox(width: Space.sm),
+          Expanded(
+            child: Text(
+              tag?.name ?? 'Sem tag',
+              style: theme.textTheme.titleSmall,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          Text(
+            '$count',
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Rótulo pequeno da importância dentro de um grupo da lista por tag.
+class _PriorityLabel extends StatelessWidget {
+  const _PriorityLabel({required this.priority});
+
+  final TaskPriority priority;
+
+  @override
+  Widget build(BuildContext context) {
+    return SectionLabel(
+      priorityLabel(priority),
+      padding: const EdgeInsets.fromLTRB(
+        Space.xl,
+        Space.xs,
+        Space.xs,
+        Space.xs,
+      ),
     );
   }
 }
