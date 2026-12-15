@@ -76,6 +76,22 @@ class TaskItem {
   bool get hasSubtasks => subtasksTotal > 0;
 }
 
+/// Um grupo da lista organizada por tag: a tag (nula = "Sem tag") e as
+/// tasks dela, das mais importantes para as menos.
+class TaskTagGroup {
+  const TaskTagGroup(this.tag, this.items);
+
+  final Tag? tag;
+  final List<TaskItem> items;
+}
+
+/// Nome da importância mostrado na lista por tag.
+String priorityLabel(TaskPriority p) => switch (p) {
+  TaskPriority.alta => 'Importante',
+  TaskPriority.normal => 'Meio importante',
+  TaskPriority.baixa => 'Não importante',
+};
+
 /// Retrato leve de todas as tasks: títulos, quem está pendente e quantas
 /// subtasks cada uma tem.
 class _Family {
@@ -111,6 +127,18 @@ class TaskRepository {
 
   final AppDatabase _db;
   final DateTime Function() _clock;
+
+  /// Ajuste (só neste aparelho): mostrar a lista organizada por tag.
+  static const groupByTagKey = 'tasks.agruparPorTag';
+
+  /// Se a lista de tasks está organizada por tag (desligado por padrão).
+  Stream<bool> watchGroupByTag() =>
+      (_db.select(_db.settings)..where((s) => s.key.equals(groupByTagKey)))
+          .watchSingleOrNull()
+          .map((s) => s?.value == '1');
+
+  Future<void> setGroupByTag(bool on) =>
+      _db.setSetting(groupByTagKey, on ? '1' : null);
 
   /// Subtasks apagadas junto com cada task (para o "Desfazer" trazer tudo).
   final _deletedWith = <int, List<Task>>{};
@@ -255,6 +283,77 @@ class TaskRepository {
             if (!insideParent(t)) family.item(t),
         ];
       });
+
+  /// A mesma lista de [watchItems], organizada por tag (ver [groupByTag]).
+  /// Acompanha também mudanças nas tags e nas ligações das tasks.
+  Stream<List<TaskTagGroup>> watchByTag(TaskFilter filter) {
+    Future<List<TaskTagGroup>> load() async {
+      final items = await watchItems(filter).first;
+      final ids = {for (final i in items) i.task.id};
+      final rows = await _db.select(_db.taskTags).join([
+        innerJoin(_db.tags, _db.tags.id.equalsExp(_db.taskTags.tagId)),
+      ]).get();
+      final tagsOf = <int, List<Tag>>{};
+      for (final r in rows) {
+        final link = r.readTable(_db.taskTags);
+        if (!ids.contains(link.taskId)) continue;
+        (tagsOf[link.taskId] ??= []).add(r.readTable(_db.tags));
+      }
+      return groupByTag(items, tagsOf);
+    }
+
+    // Carrega agora e de novo a cada mudança em tasks, tags ou ligações.
+    final changes = Stream<void>.multi((c) {
+      c.add(null);
+      final sub = _db
+          .tableUpdates(
+            TableUpdateQuery.onAllTables([_db.tasks, _db.taskTags, _db.tags]),
+          )
+          .listen((_) => c.add(null));
+      c.onCancel = sub.cancel;
+    });
+    return changes.asyncMap((_) => load());
+  }
+
+  /// Junta as tasks por tag. Cada tag é um grupo próprio (mesmo que duas
+  /// tenham nomes parecidos), em ordem alfabética; task com várias tags
+  /// aparece no grupo de cada uma; sem tag vai para "Sem tag", no fim.
+  /// Dentro do grupo: importante, meio importante, não importante; empate
+  /// mantém a ordem da lista normal. Tag sem task da aba não aparece.
+  static List<TaskTagGroup> groupByTag(
+    List<TaskItem> items,
+    Map<int, List<Tag>> tagsOf,
+  ) {
+    final tags = <int, Tag>{};
+    final byTag = <int, List<TaskItem>>{};
+    final untagged = <TaskItem>[];
+    for (final item in items) {
+      final its = tagsOf[item.task.id] ?? const <Tag>[];
+      if (its.isEmpty) untagged.add(item);
+      for (final t in {for (final t in its) t.id: t}.values) {
+        tags[t.id] = t;
+        (byTag[t.id] ??= []).add(item);
+      }
+    }
+
+    List<TaskItem> byImportance(List<TaskItem> list) {
+      final order = {for (final (i, item) in list.indexed) item.task.id: i};
+      return [...list]..sort((a, b) {
+        final c = b.task.priority.index.compareTo(a.task.priority.index);
+        return c != 0 ? c : order[a.task.id]!.compareTo(order[b.task.id]!);
+      });
+    }
+
+    final sortedTags = tags.values.toList()
+      ..sort((a, b) {
+        final c = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        return c != 0 ? c : a.id.compareTo(b.id);
+      });
+    return [
+      for (final t in sortedTags) TaskTagGroup(t, byImportance(byTag[t.id]!)),
+      if (untagged.isNotEmpty) TaskTagGroup(null, byImportance(untagged)),
+    ];
+  }
 
   /// Ordem das subtasks: a escolhida à mão primeiro, depois a de criação.
   static final _subtaskOrder = <OrderClauseGenerator<$TasksTable>>[
