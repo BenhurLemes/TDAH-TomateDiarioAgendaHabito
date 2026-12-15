@@ -31,6 +31,109 @@ String taskReminderLabel(int? minutes, {bool hasTime = true}) =>
       final m => '$m min antes',
     };
 
+/// Nome de task "limpo" para comparar: sem diferença de maiúsculas,
+/// acentos, pontuação e espaços extras ("  Lavar a LOUÇA!" = "lavar a louca").
+String normalizeTaskTitle(String title) {
+  final buf = StringBuffer();
+  var space = false;
+  for (final rune in title.toLowerCase().runes) {
+    final ch = _foldAccent(String.fromCharCode(rune));
+    if (_wordChar.hasMatch(ch)) {
+      if (space && buf.isNotEmpty) buf.write(' ');
+      space = false;
+      buf.write(ch);
+    } else {
+      space = true;
+    }
+  }
+  return buf.toString();
+}
+
+/// Letra ou número de qualquer escrita (pontuação e emoji viram espaço).
+final _wordChar = RegExp(r'[\p{L}\p{N}]', unicode: true);
+
+const _accentMap = {
+  'á': 'a',
+  'à': 'a',
+  'â': 'a',
+  'ã': 'a',
+  'ä': 'a',
+  'å': 'a',
+  'é': 'e',
+  'è': 'e',
+  'ê': 'e',
+  'ë': 'e',
+  'í': 'i',
+  'ì': 'i',
+  'î': 'i',
+  'ï': 'i',
+  'ó': 'o',
+  'ò': 'o',
+  'ô': 'o',
+  'õ': 'o',
+  'ö': 'o',
+  'ú': 'u',
+  'ù': 'u',
+  'û': 'u',
+  'ü': 'u',
+  'ç': 'c',
+  'ñ': 'n',
+  'ý': 'y',
+  'ÿ': 'y',
+};
+
+String _foldAccent(String ch) => _accentMap[ch] ?? ch;
+
+/// Quão perto dois nomes de task estão.
+enum TitleMatch {
+  /// Iguais depois de [normalizeTaskTitle].
+  same,
+
+  /// Diferem por uma letra só (erro de digitação, plural com "s"). Não vale
+  /// para números ("Aula 1" e "Aula 2" são tasks diferentes) nem para
+  /// nomes curtos, onde uma letra muda a palavra.
+  similar,
+}
+
+/// Compara dois nomes já normalizados. `null` = diferentes.
+TitleMatch? compareTaskTitles(String a, String b) {
+  if (a.isEmpty || b.isEmpty) return null;
+  if (a == b) return TitleMatch.same;
+  final x = a.runes.toList();
+  final y = b.runes.toList();
+  if (x.length < 6 || y.length < 6) return null;
+  bool letter(int r) =>
+      r != 0x20 &&
+      !RegExp(r'\p{N}', unicode: true).hasMatch(String.fromCharCode(r));
+  if (x.length == y.length) {
+    var diff = -1;
+    for (var i = 0; i < x.length; i++) {
+      if (x[i] == y[i]) continue;
+      if (diff >= 0) return null;
+      diff = i;
+    }
+    return letter(x[diff]) && letter(y[diff]) ? TitleMatch.similar : null;
+  }
+  final (long, short) = x.length > y.length ? (x, y) : (y, x);
+  if (long.length - short.length != 1) return null;
+  var i = 0;
+  while (i < short.length && long[i] == short[i]) {
+    i++;
+  }
+  // A letra a mais está em long[i]; o resto precisa ser igual.
+  for (var j = i; j < short.length; j++) {
+    if (long[j + 1] != short[j]) return null;
+  }
+  return letter(long[i]) ? TitleMatch.similar : null;
+}
+
+/// Uma task já cadastrada com nome igual ou parecido.
+class TitleClash {
+  const TitleClash(this.task, this.match);
+  final Task task;
+  final TitleMatch match;
+}
+
 /// Filtros das abas da task list.
 enum TaskFilter {
   /// Pendentes de hoje e as sem data (são "gerais", valem para qualquer
@@ -405,6 +508,32 @@ class TaskRepository {
       ),
     );
   });
+
+  /// Tasks pendentes com nome igual ou parecido com [title] (ver
+  /// [compareTaskTitles]), as iguais primeiro. Feitas não contam: são
+  /// histórico (cada dia concluído de uma rotina fica lá com o mesmo nome).
+  /// [exceptId] é a própria task, ao renomear.
+  Future<List<TitleClash>> findTitleClashes(
+    String title, {
+    int? exceptId,
+  }) async {
+    final wanted = normalizeTaskTitle(title);
+    if (wanted.isEmpty) return const [];
+    final pending = await (_db.select(
+      _db.tasks,
+    )..where((t) => t.completedAt.isNull())).get();
+    final found = <TitleClash>[];
+    for (final t in pending) {
+      if (t.id == exceptId) continue;
+      final match = compareTaskTitles(wanted, normalizeTaskTitle(t.title));
+      if (match != null) found.add(TitleClash(t, match));
+    }
+    found.sort((a, b) {
+      final byMatch = a.match.index.compareTo(b.match.index);
+      return byMatch != 0 ? byMatch : a.task.id.compareTo(b.task.id);
+    });
+    return found;
+  }
 
   Future<int> add({
     required String title,
