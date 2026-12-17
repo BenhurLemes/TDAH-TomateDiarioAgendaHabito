@@ -167,10 +167,12 @@ class TagRepository {
       watchTagsOf(target, itemId).first;
 
   /// Troca as tags de um item. Se mudou algo, o item ganha `updatedAt`
-  /// novo, para a sincronização levar a mudança.
+  /// novo, para a sincronização levar a mudança. Task fica com no máximo
+  /// uma tag (ver [pickTaskTag]).
   Future<void> setTags(TagTarget target, int itemId, Iterable<int> tagIds) =>
       _db.transaction(() async {
-        final wanted = tagIds.toSet();
+        var wanted = tagIds.toSet();
+        if (target == TagTarget.task) wanted = await _oneTaskTag(wanted);
         final current = {for (final t in await tagsOf(target, itemId)) t.id};
         if (current.length == wanted.length && current.containsAll(wanted)) {
           return;
@@ -196,7 +198,7 @@ class TagRepository {
         await (_db.delete(
           _db.taskTags,
         )..where((l) => l.taskId.equals(itemId))).go();
-        for (final tagId in tagIds) {
+        for (final tagId in await _oneTaskTag(tagIds)) {
           await _db
               .into(_db.taskTags)
               .insert(
@@ -281,8 +283,32 @@ class TagRepository {
     return s.length > maxNameLength ? s.substring(0, maxNameLength) : s;
   }
 
-  static String _key(String name) =>
-      name.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+  static String _key(String name) => tagSortKey(name);
+
+  /// Task tem no máximo uma tag. Se vierem várias (arquivo de sincronização
+  /// de versão antiga), fica a primeira em ordem alfabética; empate pelo id.
+  static Tag? pickTaskTag(Iterable<Tag> tags) {
+    Tag? best;
+    for (final t in tags) {
+      if (best == null) {
+        best = t;
+        continue;
+      }
+      final c = _key(t.name).compareTo(_key(best.name));
+      if (c < 0 || (c == 0 && t.id < best.id)) best = t;
+    }
+    return best;
+  }
+
+  /// Reduz os ids pedidos para uma task a no máximo um (ver [pickTaskTag]).
+  Future<Set<int>> _oneTaskTag(Set<int> tagIds) async {
+    if (tagIds.length < 2) return tagIds;
+    final tags = await (_db.select(
+      _db.tags,
+    )..where((t) => t.id.isIn(tagIds))).get();
+    final best = pickTaskTag(tags);
+    return {?best?.id};
+  }
 
   /// Ordem alfabética sem diferenciar maiúsculas.
   static List<Tag> _sorted(List<Tag> tags) =>

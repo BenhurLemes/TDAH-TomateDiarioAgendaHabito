@@ -76,9 +76,9 @@ void main() {
     await tags.setTags(TagTarget.event, event, [work]);
     await tags.setTags(TagTarget.diary, entry, [work]);
 
+    // Task fica com uma tag só: a primeira em ordem alfabética.
     expect((await tags.tagsOf(TagTarget.task, task)).map((t) => t.name), [
       'Casa',
-      'Trabalho',
     ]);
     // Mudar as tags atualiza o item (para a sincronização).
     expect((await tasks.getById(task))!.updatedAt, now);
@@ -86,7 +86,7 @@ void main() {
     final usage = await tags.watchUsage().first;
     expect(
       {for (final u in usage) u.tag.name: u.count},
-      {'Casa': 1, 'Trabalho': 2},
+      {'Casa': 1, 'Trabalho': 1},
     );
 
     // Apagar a tag tira dos itens, mas os itens ficam.
@@ -108,6 +108,77 @@ void main() {
     now = now.add(const Duration(minutes: 5));
     await tags.setTags(TagTarget.task, task, [work]);
     expect((await tasks.getById(task))!.updatedAt, before);
+  });
+
+  test('task tem no máximo uma tag', () async {
+    final work = await tags.create('Trabalho');
+    final home = await tags.create('Casa');
+    final task = await tasks.add(title: 'x');
+    await tags.setTags(TagTarget.task, task, [work]);
+    await tags.setTags(TagTarget.task, task, [home]);
+    expect((await tags.tagsOf(TagTarget.task, task)).map((t) => t.name), [
+      'Casa',
+    ]);
+    // A sincronização (arquivo de versão antiga) também fica com uma só.
+    await tags.replaceLinksForSync(TagTarget.task, task, [work, home]);
+    expect(await db.select(db.taskTags).get(), hasLength(1));
+    // O próprio banco recusa uma segunda tag na mesma task.
+    await expectLater(
+      db
+          .into(db.taskTags)
+          .insert(TaskTagsCompanion.insert(taskId: task, tagId: work)),
+      throwsA(isA<Exception>()),
+    );
+    // Eventos continuam com várias.
+    final agenda = AgendaRepository(db, tasks, clock: () => now);
+    final event = await agenda.addEvent(
+      title: 'reunião',
+      startAt: DateTime(2026, 12, 2, 10),
+    );
+    await tags.setTags(TagTarget.event, event, [work, home]);
+    expect(await tags.tagsOf(TagTarget.event, event), hasLength(2));
+  });
+
+  test('migração da versão 12 deixa a primeira tag de cada task', () async {
+    final dir = await Directory.systemTemp.createTemp('tdah_v12_');
+    final file = File('${dir.path}/v12.sqlite');
+    final old = AppDatabase(NativeDatabase(file));
+    final oldTags = TagRepository(old);
+    final oldTasks = TaskRepository(old);
+    final zeta = await oldTags.create('zeta');
+    final alfa = await oldTags.create('Alfa');
+    final duas = await oldTasks.add(title: 'duas');
+    final uma = await oldTasks.add(title: 'uma');
+    await oldTasks.add(title: 'nenhuma');
+    for (final sql in [
+      'DROP INDEX task_tags_one_per_task',
+      'INSERT INTO task_tags (task_id, tag_id) VALUES ($duas, $zeta)',
+      'INSERT INTO task_tags (task_id, tag_id) VALUES ($duas, $alfa)',
+      'INSERT INTO task_tags (task_id, tag_id) VALUES ($uma, $zeta)',
+      'PRAGMA user_version = 12',
+    ]) {
+      await old.customStatement(sql);
+    }
+    await old.close();
+
+    final migrated = AppDatabase(NativeDatabase(file));
+    final repo = TagRepository(migrated);
+    expect(await migrated.select(migrated.tasks).get(), hasLength(3));
+    expect(await migrated.select(migrated.tags).get(), hasLength(2));
+    expect((await repo.tagsOf(TagTarget.task, duas)).map((t) => t.name), [
+      'Alfa',
+    ]);
+    expect((await repo.tagsOf(TagTarget.task, uma)).map((t) => t.name), [
+      'zeta',
+    ]);
+    await expectLater(
+      migrated.customStatement(
+        'INSERT INTO task_tags (task_id, tag_id) VALUES ($uma, $alfa)',
+      ),
+      throwsA(isA<Exception>()),
+    );
+    await migrated.close();
+    await dir.delete(recursive: true);
   });
 
   test('apagar task leva junto as ligações, não a tag', () async {

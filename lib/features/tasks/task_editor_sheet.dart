@@ -666,7 +666,7 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
             const SizedBox(height: 12),
             _reminderField(context),
             const SizedBox(height: 12),
-            TagSelector(selected: tagIds, onChanged: setTagIds),
+            TagSelector(selected: tagIds, onChanged: setTagIds, single: true),
             const SizedBox(height: 16),
             Text('Prioridade', style: Theme.of(context).textTheme.labelLarge),
             const SizedBox(height: 8),

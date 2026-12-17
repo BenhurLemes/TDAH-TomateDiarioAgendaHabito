@@ -42,6 +42,10 @@ String deriveSyncId(String parent, String salt) {
 /// [Tasks.reminderMinutes] que desliga o aviso de uma task.
 const noTaskReminder = -1;
 
+/// Chave da ordem alfabética das tags (sem maiúsculas e espaços extras).
+String tagSortKey(String name) =>
+    name.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+
 /// Tolerância de uma task com horário: só conta como atrasada depois de
 /// tanto tempo do horário de começar (e é aí que chega o aviso de atraso).
 const taskLateAfter = Duration(minutes: 30);
@@ -136,7 +140,9 @@ class Tags extends Table {
   DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
 }
 
-/// Ligação muitos-para-muitos entre tasks e tags.
+/// Ligação entre tasks e tags. Cada task tem no máximo uma tag (índice
+/// único em `task_id`, schema 13); o [TagRepository] escolhe qual fica.
+@TableIndex(name: 'task_tags_one_per_task', columns: {#taskId}, unique: true)
 class TaskTags extends Table {
   IntColumn get taskId =>
       integer().references(Tasks, #id, onDelete: KeyAction.cascade)();
@@ -497,7 +503,7 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'tdah_app'));
 
   @override
-  int get schemaVersion => 12;
+  int get schemaVersion => 13;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -638,11 +644,45 @@ class AppDatabase extends _$AppDatabase {
           await m.addColumn(tasks, tasks.pomodoroTimes);
         }
       }
+      if (from < 13) {
+        // Uma tag por task. Task com várias fica com a primeira em ordem
+        // alfabética (a mesma regra da sincronização); as outras ligações
+        // saem, nenhuma task nem tag é apagada.
+        await _keepOneTagPerTask();
+        await customStatement('DROP INDEX IF EXISTS task_tags_one_per_task');
+        await m.createIndex(taskTagsOnePerTask);
+      }
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
     },
   );
+
+  /// Deixa só uma ligação de tag por task (ver [TagRepository.pickTaskTag]).
+  Future<void> _keepOneTagPerTask() async {
+    final rows = await customSelect(
+      'SELECT l.task_id AS task, t.id AS tag, t.name AS name '
+      'FROM task_tags l JOIN tags t ON t.id = l.tag_id',
+    ).get();
+    final byTask = <int, List<(int, String)>>{};
+    for (final r in rows) {
+      (byTask[r.read<int>('task')] ??= []).add((
+        r.read<int>('tag'),
+        r.read<String>('name'),
+      ));
+    }
+    for (final MapEntry(key: task, value: links) in byTask.entries) {
+      if (links.length < 2) continue;
+      links.sort((a, b) {
+        final c = tagSortKey(a.$2).compareTo(tagSortKey(b.$2));
+        return c != 0 ? c : a.$1.compareTo(b.$1);
+      });
+      await customStatement(
+        'DELETE FROM task_tags WHERE task_id = ? AND tag_id <> ?',
+        [task, links.first.$1],
+      );
+    }
+  }
 
   /// Emoções que já vêm no app: nome, emoji e cor.
   static const defaultEmotions = <(String, String, int)>[

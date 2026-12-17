@@ -108,11 +108,15 @@ class TagSelector extends StatelessWidget {
     super.key,
     required this.selected,
     required this.onChanged,
+    this.single = false,
   });
 
   /// Ids das tags escolhidas.
   final Set<int> selected;
   final ValueChanged<Set<int>> onChanged;
+
+  /// Só uma tag (ou nenhuma), como nas tasks.
+  final bool single;
 
   @override
   Widget build(BuildContext context) {
@@ -139,12 +143,18 @@ class TagSelector extends StatelessWidget {
               ),
             ActionChip(
               avatar: const Icon(Icons.sell_outlined),
-              label: Text(chosen.isEmpty ? 'Tags' : 'Mudar tags'),
+              label: Text(switch ((single, chosen.isEmpty)) {
+                (true, true) => 'Tag',
+                (true, false) => 'Mudar tag',
+                (false, true) => 'Tags',
+                (false, false) => 'Mudar tags',
+              }),
               onPressed: () async {
                 final result = await showTagPicker(
                   context,
                   repo,
                   selected: selected,
+                  single: single,
                 );
                 if (result != null) onChanged(result);
               },
@@ -157,32 +167,51 @@ class TagSelector extends StatelessWidget {
 }
 
 /// Folha para marcar/desmarcar tags e criar uma nova pelo nome.
-/// Devolve as escolhidas (ou nulo se fechou sem confirmar).
+/// Devolve as escolhidas (ou nulo se fechou sem confirmar). Com [single],
+/// marcar uma tag desmarca a outra (no máximo uma).
 Future<Set<int>?> showTagPicker(
   BuildContext context,
   TagRepository repo, {
   required Set<int> selected,
+  bool single = false,
 }) {
   return showModalBottomSheet<Set<int>>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (_) => _TagPickerSheet(repo: repo, initial: selected),
+    builder: (_) =>
+        _TagPickerSheet(repo: repo, initial: selected, single: single),
   );
 }
 
 class _TagPickerSheet extends StatefulWidget {
-  const _TagPickerSheet({required this.repo, required this.initial});
+  const _TagPickerSheet({
+    required this.repo,
+    required this.initial,
+    required this.single,
+  });
 
   final TagRepository repo;
   final Set<int> initial;
+  final bool single;
 
   @override
   State<_TagPickerSheet> createState() => _TagPickerSheetState();
 }
 
 class _TagPickerSheetState extends State<_TagPickerSheet> {
-  late final Set<int> _selected = {...widget.initial};
+  late final Set<int> _selected = widget.single
+      ? {...widget.initial.take(1)}
+      : {...widget.initial};
+
+  void _mark(int id, bool on) => setState(() {
+    if (!on) {
+      _selected.remove(id);
+      return;
+    }
+    if (widget.single) _selected.clear();
+    _selected.add(id);
+  });
   late final Stream<List<Tag>> _stream = widget.repo.watchAll();
   final _name = TextEditingController();
 
@@ -203,7 +232,7 @@ class _TagPickerSheetState extends State<_TagPickerSheet> {
       id = e.existing.id;
     }
     _name.clear();
-    setState(() => _selected.add(id));
+    _mark(id, true);
   }
 
   @override
@@ -217,7 +246,12 @@ class _TagPickerSheetState extends State<_TagPickerSheet> {
         children: [
           Row(
             children: [
-              Expanded(child: Text('Tags', style: theme.textTheme.titleLarge)),
+              Expanded(
+                child: Text(
+                  widget.single ? 'Tag (só uma)' : 'Tags',
+                  style: theme.textTheme.titleLarge,
+                ),
+              ),
               TextButton(
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute(
@@ -257,11 +291,7 @@ class _TagPickerSheetState extends State<_TagPickerSheet> {
                               : CircleAvatar(backgroundColor: Color(t.color)),
                           label: Text(t.name),
                           selected: _selected.contains(t.id),
-                          onSelected: (on) => setState(
-                            () => on
-                                ? _selected.add(t.id)
-                                : _selected.remove(t.id),
-                          ),
+                          onSelected: (on) => _mark(t.id, on),
                         ),
                     ],
                   ),
