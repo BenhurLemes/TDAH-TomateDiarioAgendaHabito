@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 
 import 'database.dart';
+import 'tag_repository.dart';
 
 /// Escolhas do lembrete de uma task (minutos antes). `null` = o padrão de
 /// Ajustes > Avisos; [noTaskReminder] = não avisar.
@@ -419,8 +420,9 @@ class TaskRepository {
   }
 
   /// Junta as tasks por tag. Cada tag é um grupo próprio (mesmo que duas
-  /// tenham nomes parecidos), em ordem alfabética; task com várias tags
-  /// aparece no grupo de cada uma; sem tag vai para "Sem tag", no fim.
+  /// tenham nomes parecidos), em ordem alfabética; cada task aparece uma vez
+  /// só (task tem no máximo uma tag; se ainda houver várias, vale
+  /// [TagRepository.pickTaskTag]); sem tag vai para "Sem tag", no fim.
   /// Dentro do grupo: importante, meio importante, não importante; empate
   /// mantém a ordem da lista normal. Tag sem task da aba não aparece.
   static List<TaskTagGroup> groupByTag(
@@ -431,12 +433,13 @@ class TaskRepository {
     final byTag = <int, List<TaskItem>>{};
     final untagged = <TaskItem>[];
     for (final item in items) {
-      final its = tagsOf[item.task.id] ?? const <Tag>[];
-      if (its.isEmpty) untagged.add(item);
-      for (final t in {for (final t in its) t.id: t}.values) {
-        tags[t.id] = t;
-        (byTag[t.id] ??= []).add(item);
+      final t = TagRepository.pickTaskTag(tagsOf[item.task.id] ?? const []);
+      if (t == null) {
+        untagged.add(item);
+        continue;
       }
+      tags[t.id] = t;
+      (byTag[t.id] ??= []).add(item);
     }
 
     List<TaskItem> byImportance(List<TaskItem> list) {

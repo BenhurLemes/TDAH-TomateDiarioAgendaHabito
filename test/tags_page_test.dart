@@ -139,4 +139,49 @@ void main() {
     );
     await closeDb(tester, db);
   });
+
+  testWidgets('seletor de tag da task aceita uma só', (tester) async {
+    final db = openDb();
+    final repo = TagRepository(db);
+    await tester.runAsync(() async {
+      await repo.create('Casa');
+      await repo.create('Estudo');
+    });
+    Set<int>? result;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async => result = await showTagPicker(
+              context,
+              repo,
+              selected: const {},
+              single: true,
+            ),
+            child: const Text('abrir'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('abrir'));
+    await settle(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('Tag (só uma)'), findsOneWidget);
+    await tester.tap(find.text('Casa'));
+    await tester.pump();
+    await tester.tap(find.text('Estudo'));
+    await tester.pump();
+    final chips = tester.widgetList<FilterChip>(find.byType(FilterChip));
+    expect(
+      [
+        for (final c in chips)
+          if (c.selected) (c.label as Text).data,
+      ],
+      ['Estudo'],
+    );
+    await tester.tap(find.text('Pronto'));
+    await tester.pumpAndSettle();
+    expect(result, hasLength(1));
+    await closeDb(tester, db);
+  });
 }

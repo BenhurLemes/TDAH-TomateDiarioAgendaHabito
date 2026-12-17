@@ -43,7 +43,7 @@ void main() {
       await tasks.add(title: 'sem', priority: TaskPriority.baixa);
       await tags.setTags(TagTarget.task, a, [estudo]);
       await tags.setTags(TagTarget.task, b, [estudo]);
-      await tags.setTags(TagTarget.task, c, [estudo, casa]);
+      await tags.setTags(TagTarget.task, c, [casa]);
       await tags.setTags(TagTarget.task, d, [estudo]);
 
       final groups = await tasks.watchByTag(TaskFilter.hoje).first;
@@ -53,7 +53,7 @@ void main() {
       expect([for (final g in groups) g.tag?.name], ['Casa', 'Estudo', null]);
       expect(titles(groups[0]), ['c']);
       // Importante (na ordem da lista normal), meio importante, não importante.
-      expect(titles(groups[1]), ['b', 'd', 'c', 'a']);
+      expect(titles(groups[1]), ['b', 'd', 'a']);
       expect(titles(groups[2]), ['sem']);
     });
 
@@ -79,6 +79,22 @@ void main() {
       expect(await tasks.watchGroupByTag().first, isTrue);
       await tasks.setGroupByTag(false);
       expect(await tasks.watchGroupByTag().first, isFalse);
+    });
+
+    test('task com várias tags (dado antigo) aparece uma vez só', () async {
+      final casa = await tags.create('Casa');
+      final estudo = await tags.create('Estudo');
+      final id = await tasks.add(title: 'c');
+      await tags.setTags(TagTarget.task, id, [estudo]);
+      final c = (await tasks.getById(id))!;
+      final groups = TaskRepository.groupByTag(
+        [TaskItem(c)],
+        {
+          id: [(await tags.getById(estudo))!, (await tags.getById(casa))!],
+        },
+      );
+      expect([for (final g in groups) g.tag?.name], ['Casa']);
+      expect(groups.single.items.single.task.title, 'c');
     });
 
     test('tags de nome parecido ficam em grupos separados', () {

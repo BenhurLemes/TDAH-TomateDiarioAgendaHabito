@@ -9199,6 +9199,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     'tags_sync_id',
     'CREATE UNIQUE INDEX tags_sync_id ON tags (sync_id)',
   );
+  late final Index taskTagsOnePerTask = Index(
+    'task_tags_one_per_task',
+    'CREATE UNIQUE INDEX task_tags_one_per_task ON task_tags (task_id)',
+  );
   late final Index eventsSyncId = Index(
     'events_sync_id',
     'CREATE UNIQUE INDEX events_sync_id ON events (sync_id)',
@@ -9293,6 +9297,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     tasksSyncId,
     tasksParent,
     tagsSyncId,
+    taskTagsOnePerTask,
     eventsSyncId,
     diarySyncId,
     emotionsSyncId,
