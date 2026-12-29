@@ -5,6 +5,8 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../../data/study_repository.dart';
+import '../study/study_switch_card.dart';
 import '../tones/tone_controller.dart';
 import '../tones/tone_gallery_page.dart';
 import '../appearance/appearance_controller.dart';
@@ -28,6 +30,7 @@ class SyncPage extends StatelessWidget {
     required this.controller,
     this.notifications,
     this.updates,
+    this.study,
   });
 
   final SyncController controller;
@@ -37,6 +40,9 @@ class SyncPage extends StatelessWidget {
 
   /// Atualização pelo GitHub (fica de fora nos testes).
   final UpdateController? updates;
+
+  /// Agenda de estudos, para o interruptor (fica de fora nos testes).
+  final StudyRepository? study;
 
   @override
   Widget build(BuildContext context) {
@@ -48,6 +54,7 @@ class SyncPage extends StatelessWidget {
           controller: controller,
           notifications: notifications,
           updates: updates,
+          study: study,
         ),
       ),
     );
@@ -55,11 +62,17 @@ class SyncPage extends StatelessWidget {
 }
 
 class _Body extends StatelessWidget {
-  const _Body({required this.controller, this.notifications, this.updates});
+  const _Body({
+    required this.controller,
+    this.notifications,
+    this.updates,
+    this.study,
+  });
 
   final SyncController controller;
   final NotificationController? notifications;
   final UpdateController? updates;
+  final StudyRepository? study;
 
   static final _when = DateFormat("d 'de' MMM, HH:mm", 'pt_BR');
 
@@ -80,6 +93,7 @@ class _Body extends StatelessWidget {
         if (tags != null ||
             notifications != null ||
             appearance != null ||
+            study != null ||
             ToneScope.of(context) != null)
           const SectionLabel('Geral'),
         if (appearance != null) ...[
@@ -97,6 +111,10 @@ class _Body extends StatelessWidget {
               ),
             ),
           ),
+          const SizedBox(height: 8),
+        ],
+        if (study case final study?) ...[
+          StudySwitchCard(repo: study),
           const SizedBox(height: 8),
         ],
         if (tags != null) ...[

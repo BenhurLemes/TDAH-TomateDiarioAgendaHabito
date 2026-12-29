@@ -19,6 +19,33 @@ Color itemColor(BuildContext context, AgendaItem item) {
   };
 }
 
+/// Task ou entrega já concluída (eventos não têm "feito").
+bool itemDone(AgendaItem item) => switch (item) {
+  TaskOccurrence(:final done) || CardOccurrence(:final done) => done,
+  EventOccurrence() => false,
+};
+
+/// Próxima vez de uma rotina, que ainda não é uma task de verdade.
+bool itemProjected(AgendaItem item) => item is TaskOccurrence && item.projected;
+
+/// Ordem para quando não cabe tudo (grade do mês): compromissos e entregas,
+/// depois tasks, depois as rotinas previstas e o que já foi feito. Assim uma
+/// rotina de todo dia não esconde o que é diferente naquele dia.
+List<AgendaItem> byUse(List<AgendaItem> items) {
+  int rank(AgendaItem x) => itemDone(x)
+      ? 3
+      : itemProjected(x)
+      ? 2
+      : x is TaskOccurrence
+      ? 1
+      : 0;
+  return [
+    for (var r = 0; r <= 3; r++)
+      for (final x in items)
+        if (rank(x) == r) x,
+  ];
+}
+
 /// Cartão de um evento ou task na lista do dia/semana: hora à esquerda,
 /// faixa com a cor do item e o título com as tags.
 class AgendaItemTile extends StatelessWidget {
@@ -70,7 +97,7 @@ class AgendaItemTile extends StatelessWidget {
       case final TaskOccurrence t:
         // Task sem hora: só o ícone de task no lugar da hora.
         timeTop = t.allDay ? '' : hm.format(t.start);
-        timeBottom = null;
+        timeBottom = t.end == null ? null : hm.format(t.end!);
         kind = t.projected ? 'Task da rotina (prevista)' : 'Task';
         if (t.projected) {
           extras.add(

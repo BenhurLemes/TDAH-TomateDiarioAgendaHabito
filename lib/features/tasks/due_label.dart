@@ -23,15 +23,17 @@ String dueLabel(Task task, DateTime now) {
     dayText = DateFormat('d/M/y', 'pt_BR').format(due);
   }
   if (!task.dueHasTime) return dayText;
-  return '$dayText ${DateFormat.Hm('pt_BR').format(due)}';
+  final hm = DateFormat.Hm('pt_BR');
+  final end = task.endAt;
+  return '$dayText ${hm.format(due)}${end == null ? '' : ' – ${hm.format(end)}'}';
 }
 
 /// Atrasada = pendente e o prazo já passou (rotina pausada não conta). Com
-/// horário, só depois de [taskLateAfter] (30 min) do horário de começar.
+/// horário, só depois de [TaskTimes.lateAt] (30 min do começo, ou o fim).
 bool isOverdue(Task task, DateTime now) {
   final due = task.dueAt;
   if (due == null || task.completedAt != null) return false;
   if (task.recurrence?.paused ?? false) return false;
-  if (task.dueHasTime) return due.add(taskLateAfter).isBefore(now);
+  if (task.lateAt case final late?) return late.isBefore(now);
   return due.isBefore(DateTime(now.year, now.month, now.day));
 }
