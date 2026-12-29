@@ -88,7 +88,15 @@ class _AgendaPageState extends State<AgendaPage> {
       _weekStart(DateTime(_selected.year, _selected.month, 1));
 
   (DateTime, DateTime) get _visibleRange {
-    if (_view != AgendaView.mes) {
+    if (_view == AgendaView.estudos) {
+      // Um dia antes: o que passa da meia-noite pode colidir na segunda.
+      final s = studyWeekStart(_selected);
+      return (
+        DateTime(s.year, s.month, s.day - 1),
+        DateTime(s.year, s.month, s.day + 7),
+      );
+    }
+    if (_view == AgendaView.semana) {
       final s = _weekStart(_selected);
       return (s, DateTime(s.year, s.month, s.day + 7));
     }
@@ -147,7 +155,7 @@ class _AgendaPageState extends State<AgendaPage> {
     if (!mounted) return;
     await showStudyBlockEditor(
       context,
-      study,
+      widget.repo,
       plan,
       weekday: _selected.weekday,
     );
@@ -309,7 +317,8 @@ class _AgendaPageState extends State<AgendaPage> {
                       AgendaView.mes => _monthLayout(byDay),
                       AgendaView.semana => _weekLayout(range.$1, byDay),
                       AgendaView.estudos => StudyView(
-                        repo: widget.repo.study,
+                        agenda: widget.repo,
+                        activities: [for (final l in byDay.values) ...l],
                         selected: _selected,
                         onSelect: _select,
                         now: _now,
@@ -532,8 +541,12 @@ class _AgendaPageState extends State<AgendaPage> {
 
   GridEntry _entry(int day, AgendaItem x) {
     final from = x.start.hour * 60 + x.start.minute;
-    // Tasks e entregas não têm duração: ocupam meia hora no quadro.
-    final minutes = x is EventOccurrence ? x.event.durationMinutes : 30;
+    // Sem hora de fim (tasks, entregas): ocupa meia hora no quadro.
+    final minutes = switch (x) {
+      EventOccurrence(:final event) => event.durationMinutes,
+      TaskOccurrence(:final task) => task.durationMinutes ?? 30,
+      CardOccurrence() => 30,
+    };
     return GridEntry(
       id:
           '${switch (x) {

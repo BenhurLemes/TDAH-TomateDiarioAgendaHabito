@@ -88,6 +88,9 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
   late TaskPriority _priority;
   DateTime? _date;
   TimeOfDay? _time;
+
+  /// Duração em minutos, quando a task tem hora de fim (opcional).
+  int? _duration;
   late int _pomodoros;
 
   /// Tempos do pomodoro próprios ("50/10/20"). `null` = padrão do Foco.
@@ -135,6 +138,7 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
     _date = t?.dueAt ?? widget.initialDue;
     if (t != null && t.dueAt != null && t.dueHasTime) {
       _time = TimeOfDay.fromDateTime(t.dueAt!);
+      _duration = t.durationMinutes;
     }
     _pomodoros = t?.estimatedPomodoros ?? 0;
     _pomodoroTimes = t?.pomodoroTimes;
@@ -189,6 +193,36 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
     }
   }
 
+  /// Hora de fim, contada a partir do começo e da duração (assim mudar o
+  /// começo leva o fim junto).
+  TimeOfDay? get _end {
+    final t = _time;
+    final d = _duration;
+    if (t == null || d == null) return null;
+    final m = (t.hour * 60 + t.minute + d) % (24 * 60);
+    return TimeOfDay(hour: m ~/ 60, minute: m % 60);
+  }
+
+  Future<void> _pickEnd() async {
+    final start = _time!;
+    final picked = await showTimePicker(
+      context: context,
+      helpText: 'Hora de fim',
+      initialTime:
+          _end ?? TimeOfDay(hour: (start.hour + 1) % 24, minute: start.minute),
+    );
+    if (picked == null || !mounted) return;
+    final d = (picked.hour - start.hour) * 60 + picked.minute - start.minute;
+    setState(
+      // Fim antes do começo = passa da meia-noite; igual = sem fim.
+      () => _duration = d == 0
+          ? null
+          : d < 0
+          ? d + 24 * 60
+          : d,
+    );
+  }
+
   Future<void> _save() async {
     final title = _title.text.trim();
     if (title.isEmpty) return;
@@ -222,6 +256,7 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
         priority: _priority,
         dueAt: _dueAt,
         dueHasTime: _time != null,
+        durationMinutes: _duration,
         reminderMinutes: _reminder,
         estimatedPomodoros: _pomodoros,
         pomodoroTimes: _pomodoroTimes,
@@ -236,6 +271,7 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
           priority: _priority,
           dueAt: Value(_dueAt),
           dueHasTime: _time != null,
+          durationMinutes: Value(_duration),
           reminderMinutes: Value(_reminder),
           estimatedPomodoros: _pomodoros,
           pomodoroTimes: Value(_pomodoroTimes),
@@ -623,6 +659,7 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
                       : () => setState(() {
                           _date = null;
                           _time = null;
+                          _duration = null;
                           _recurrence = null;
                           _reminder = null;
                         }),
@@ -633,8 +670,24 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> with ItemTagsMixin {
                   onPressed: _pickTime,
                   onDeleted: _time == null
                       ? null
-                      : () => setState(() => _time = null),
+                      : () => setState(() {
+                          _time = null;
+                          _duration = null;
+                        }),
                 ),
+                if (_time != null)
+                  InputChip(
+                    avatar: const Icon(Icons.schedule_outlined),
+                    label: Text(
+                      _end == null
+                          ? 'Hora de fim'
+                          : 'até ${_end!.format(context)}',
+                    ),
+                    onPressed: _pickEnd,
+                    onDeleted: _duration == null
+                        ? null
+                        : () => setState(() => _duration = null),
+                  ),
                 // Rotina: ao concluir, a task volta na próxima data.
                 RecurrenceChip(
                   value: _recurrence,

@@ -43,6 +43,11 @@ class TaskOccurrence extends AgendaItem {
   final DateTime start;
   final bool projected;
 
+  /// Hora de fim desta ocorrência. Nulo = a task não tem.
+  DateTime? get end => task.endAt == null
+      ? null
+      : start.add(Duration(minutes: task.durationMinutes!));
+
   @override
   bool get allDay => !task.dueHasTime;
   @override
@@ -78,6 +83,38 @@ enum DeleteScope {
   all,
 }
 
+/// O que colide com o horário `[startMinute, endMinute)` do dia [day].
+///
+/// Conta o que tem hora: compromissos, tasks (até a hora de fim, se tiver) e
+/// entregas de cartões. O que já foi feito e o que dura o dia todo não conta.
+List<AgendaItem> activitiesAt(
+  Iterable<AgendaItem> items,
+  DateTime day,
+  int startMinute,
+  int endMinute,
+) {
+  final from = DateTime(day.year, day.month, day.day, 0, startMinute);
+  final to = DateTime(day.year, day.month, day.day, 0, endMinute);
+  return [
+    for (final x in items)
+      if (!x.allDay &&
+          !switch (x) {
+            TaskOccurrence(:final done) || CardOccurrence(:final done) => done,
+            EventOccurrence() => false,
+          })
+        if (switch (x) {
+              EventOccurrence(:final end) => end,
+              TaskOccurrence(:final end) => end,
+              CardOccurrence() => null,
+            }
+            case final end)
+          // Sem hora de fim: vale o momento de começar.
+          if (x.start.isBefore(to) &&
+              (end == null ? !x.start.isBefore(from) : end.isAfter(from)))
+            x,
+  ];
+}
+
 DateTime dayOf(DateTime d) => DateTime(d.year, d.month, d.day);
 
 /// Eventos da agenda e a visão do calendário (eventos + tasks).
@@ -96,6 +133,9 @@ class AgendaRepository {
   final DateTime Function() _clock;
 
   TaskRepository get tasks => _tasks;
+
+  /// Hora atual (nos testes, a data fixa).
+  DateTime now() => _clock();
 
   /// Quadros: cartões com entrega também aparecem na agenda.
   final BoardRepository boards;

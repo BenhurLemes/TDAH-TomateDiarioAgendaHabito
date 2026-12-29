@@ -1,3 +1,6 @@
+import 'package:intl/intl.dart';
+
+import '../../data/agenda_repository.dart';
 import '../../data/study_repository.dart';
 
 /// Nomes dos dias, na ordem de `DateTime.weekday` (1 = segunda).
@@ -26,3 +29,12 @@ String durationLabel(int minutes) {
 
 String slotTimes(StudySlot s) =>
     '${clockOf(s.block.startMinute)} – ${clockOf(s.block.endMinute)}';
+
+/// "Colide com Dentista (14:30)", com o dia se [withDay].
+String clashText(List<AgendaItem> items, {bool withDay = false}) {
+  final first = items.first;
+  final when = DateFormat(withDay ? 'd/M, HH:mm' : 'HH:mm', 'pt_BR');
+  final more = items.length - 1;
+  return 'Colide com ${first.title} (${when.format(first.start)})'
+      '${more == 0 ? '' : ' e mais $more'}';
+}

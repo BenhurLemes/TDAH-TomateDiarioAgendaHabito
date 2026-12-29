@@ -544,6 +544,7 @@ class TaskRepository {
     TaskPriority priority = TaskPriority.normal,
     DateTime? dueAt,
     bool dueHasTime = false,
+    int? durationMinutes,
     int? reminderMinutes,
     int estimatedPomodoros = 0,
     String? pomodoroTimes,
@@ -560,6 +561,10 @@ class TaskRepository {
             priority: Value(priority),
             dueAt: Value(_normalizeDue(dueAt, dueHasTime)),
             dueHasTime: Value(dueAt != null && dueHasTime),
+            // Hora de fim só faz sentido com hora de começo.
+            durationMinutes: Value(
+              dueAt != null && dueHasTime ? durationMinutes : null,
+            ),
             // Lembrete só faz sentido com data.
             reminderMinutes: Value(dueAt == null ? null : reminderMinutes),
             estimatedPomodoros: Value(estimatedPomodoros),
@@ -579,6 +584,9 @@ class TaskRepository {
       notes: Value(_blankToNull(task.notes)),
       dueAt: Value(_normalizeDue(task.dueAt, task.dueHasTime)),
       dueHasTime: task.dueAt != null && task.dueHasTime,
+      durationMinutes: Value(
+        task.dueAt != null && task.dueHasTime ? task.durationMinutes : null,
+      ),
       reminderMinutes: Value(task.dueAt == null ? null : task.reminderMinutes),
       recurrence: Value(task.dueAt == null ? null : task.recurrence),
       updatedAt: _clock(),
@@ -638,6 +646,7 @@ class TaskRepository {
                 priority: Value(task.priority),
                 dueAt: Value(next),
                 dueHasTime: Value(task.dueHasTime),
+                durationMinutes: Value(task.durationMinutes),
                 reminderMinutes: Value(task.reminderMinutes),
                 estimatedPomodoros: Value(task.estimatedPomodoros),
                 pomodoroTimes: Value(task.pomodoroTimes),
@@ -755,6 +764,7 @@ class TaskRepository {
                       ),
               ),
               dueHasTime: Value(child.dueHasTime),
+              durationMinutes: Value(child.durationMinutes),
               reminderMinutes: Value(child.reminderMinutes),
               estimatedPomodoros: Value(child.estimatedPomodoros),
               pomodoroTimes: Value(child.pomodoroTimes),

@@ -77,6 +77,10 @@ class Tasks extends Table {
   /// Se `false`, só o dia de [dueAt] importa (task "o dia todo").
   BoolColumn get dueHasTime => boolean().withDefault(const Constant(false))();
 
+  /// Quanto dura, em minutos: [dueAt] é o começo e o fim sai daqui (ver
+  /// [TaskTimes.endAt]). Nulo = sem hora de fim. Só vale com horário.
+  IntColumn get durationMinutes => integer().nullable()();
+
   /// Lembrete próprio da task: quantos minutos antes de [dueAt] avisar
   /// (como o lembrete dos cartões). Nulo = o padrão de Ajustes > Avisos;
   /// [noTaskReminder] = não avisar esta task.
@@ -117,6 +121,28 @@ class Tasks extends Table {
 
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
   DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+}
+
+/// Horários de uma task: fim (opcional) e quando conta como atrasada.
+extension TaskTimes on Task {
+  /// Hora de terminar. Nulo = a task não tem horário ou não tem fim.
+  DateTime? get endAt {
+    final due = dueAt;
+    final minutes = durationMinutes;
+    if (due == null || !dueHasTime || minutes == null) return null;
+    return due.add(Duration(minutes: minutes));
+  }
+
+  /// A partir de quando a task com horário está atrasada: [taskLateAfter]
+  /// depois de começar ou, se o fim for mais tarde, quando ela termina (no
+  /// meio do horário ela ainda pode estar sendo feita).
+  DateTime? get lateAt {
+    final due = dueAt;
+    if (due == null || !dueHasTime) return null;
+    final tolerance = due.add(taskLateAfter);
+    final end = endAt;
+    return end != null && end.isAfter(tolerance) ? end : tolerance;
+  }
 }
 
 /// Tag com nome, usada em tasks, eventos e entradas do diário.
@@ -571,7 +597,7 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'tdah_app'));
 
   @override
-  int get schemaVersion => 14;
+  int get schemaVersion => 15;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -738,6 +764,13 @@ class AppDatabase extends _$AppDatabase {
         ]) {
           await customStatement('DROP INDEX IF EXISTS ${i.entityName}');
           await m.createIndex(i);
+        }
+      }
+      if (from < 15) {
+        // Hora de fim das tasks. Só uma coluna nova (vazia = sem fim).
+        final columns = await customSelect('PRAGMA table_info(tasks)').get();
+        if (!columns.any((c) => c.read<String>('name') == 'duration_minutes')) {
+          await m.addColumn(tasks, tasks.durationMinutes);
         }
       }
     },

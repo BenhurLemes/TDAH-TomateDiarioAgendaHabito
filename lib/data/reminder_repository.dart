@@ -298,9 +298,10 @@ class ReminderRepository {
   }) async {
     if (!s.tasks && !s.events) return const [];
     final now = _clock();
-    // Volta a tolerância do atraso: task das 23:50 de ontem avisa 00:20.
-    final from = dayOf(now.subtract(taskLateAfter));
-    final to = DateTime(from.year, from.month, from.day + horizonDays + 1);
+    // Desde ontem: task das 23:50 (ou que termina depois da meia-noite)
+    // ainda pode avisar hoje que está atrasada.
+    final from = dayOf(now.subtract(const Duration(days: 1)));
+    final to = DateTime(from.year, from.month, from.day + horizonDays + 2);
     final byDay = await _agenda.loadRange(from, to);
 
     final out = <PlannedReminder>[];
@@ -333,6 +334,12 @@ class ReminderRepository {
     }
     final kind = item.projected ? 'Rotina' : 'Task';
     final at = '${item.task.syncId}@${item.start.millisecondsSinceEpoch}';
+    // Com hora de fim, só está atrasada quando ela passa. Conta a partir
+    // da ocorrência, que pode ser a de outro dia da rotina.
+    final lateAt = item.start.add(
+      item.task.lateAt!.difference(item.task.dueAt!),
+    );
+    final byEnd = lateAt.isAfter(item.start.add(taskLateAfter));
     return [
       ?main,
       // Lembrete antes do horário: avisa também na hora de começar.
@@ -348,11 +355,12 @@ class ReminderRepository {
       if (s.taskLate)
         PlannedReminder(
           id: reminderId('late:task:$at'),
-          at: item.start.add(taskLateAfter),
+          at: lateAt,
           title: item.title,
-          body:
-              '$kind atrasada: era para começar às '
-              '${_hm.format(item.start)}',
+          body: byEnd
+              ? '$kind atrasada: era para terminar às ${_hm.format(lateAt)}'
+              : '$kind atrasada: era para começar às '
+                    '${_hm.format(item.start)}',
           channel: ReminderChannel.lembretes,
           tone: taskTone,
         ),

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../data/agenda_repository.dart';
 import '../../data/database.dart';
 import '../../data/study_repository.dart';
 import '../../ui/app_theme.dart';
@@ -7,41 +8,47 @@ import '../../ui/widgets.dart';
 import 'study_format.dart';
 
 /// Abre o editor de um bloco. Sem [slot], cria um novo no dia e hora dados.
-/// Devolve o que foi apagado, se a pessoa apagar.
+/// Devolve o que foi apagado, se a pessoa apagar. Com [day], dá para marcar
+/// ali mesmo que o bloco foi estudado nesse dia.
 Future<DeletedStudy?> showStudyBlockEditor(
   BuildContext context,
-  StudyRepository repo,
+  AgendaRepository agenda,
   StudyPlan plan, {
   StudySlot? slot,
   int? weekday,
   int? start,
+  DateTime? day,
 }) => showModalBottomSheet<DeletedStudy>(
   context: context,
   isScrollControlled: true,
   showDragHandle: true,
   builder: (_) => _BlockEditor(
-    repo: repo,
+    agenda: agenda,
     plan: plan,
     slot: slot,
     weekday: weekday,
     start: start,
+    day: day,
   ),
 );
 
 class _BlockEditor extends StatefulWidget {
   const _BlockEditor({
-    required this.repo,
+    required this.agenda,
     required this.plan,
     this.slot,
     this.weekday,
     this.start,
+    this.day,
   });
 
-  final StudyRepository repo;
+  final AgendaRepository agenda;
+  StudyRepository get repo => agenda.study;
   final StudyPlan plan;
   final StudySlot? slot;
   final int? weekday;
   final int? start;
+  final DateTime? day;
 
   @override
   State<_BlockEditor> createState() => _BlockEditorState();
@@ -55,12 +62,60 @@ class _BlockEditorState extends State<_BlockEditor> {
   late int _start;
   late int _end;
   bool _saving = false;
+  late bool _done = switch ((widget.slot, widget.day)) {
+    (final slot?, final day?) => widget.plan.isDone(slot, day),
+    _ => false,
+  };
+
+  /// Compromissos, tasks e entregas das próximas semanas.
+  List<AgendaItem> _activities = const [];
+  static const _weeksAhead = 4;
+
+  Future<void> _loadActivities() async {
+    final today = dayOf(widget.agenda.now());
+    final byDay = await widget.agenda.loadRange(
+      DateTime(today.year, today.month, today.day - 1),
+      DateTime(today.year, today.month, today.day + 7 * _weeksAhead),
+    );
+    if (mounted) {
+      setState(() => _activities = [for (final l in byDay.values) ...l]);
+    }
+  }
+
+  /// O que colide com o bloco nas próximas semanas (uma vez cada
+  /// compromisso ou rotina, na primeira data). Só avisa: dá para salvar.
+  List<AgendaItem> get _busy {
+    if (_end <= _start ||
+        _subjects.any((s) => s.id == _subjectId && s.isBreak)) {
+      return const [];
+    }
+    final today = dayOf(widget.agenda.now());
+    final seen = <String>{};
+    return [
+      for (var i = 0; i < 7 * _weeksAhead; i++)
+        if (DateTime(today.year, today.month, today.day + i) case final day
+            when _days.contains(day.weekday))
+          for (final x in activitiesAt(_activities, day, _start, _end))
+            if (seen.add(switch (x) {
+              EventOccurrence(:final event) => event.syncId,
+              TaskOccurrence(:final task) => task.syncId,
+              CardOccurrence(:final card) => card.syncId,
+            }))
+              x,
+    ];
+  }
+
+  Future<void> _setDone(bool v) async {
+    setState(() => _done = v);
+    await widget.repo.setDone(widget.slot!.block, widget.day!, v);
+  }
 
   bool get _isNew => widget.slot == null;
 
   @override
   void initState() {
     super.initState();
+    _loadActivities();
     final b = widget.slot?.block;
     _topic = TextEditingController(text: b?.topic ?? '');
     if (b != null) {
@@ -168,6 +223,7 @@ class _BlockEditorState extends State<_BlockEditor> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final problem = _problem;
+    final busy = _busy;
     return Padding(
       padding: EdgeInsets.fromLTRB(
         Space.lg,
@@ -184,6 +240,19 @@ class _BlockEditorState extends State<_BlockEditor> {
               _isNew ? 'Novo bloco de estudo' : 'Editar bloco',
               style: theme.textTheme.titleLarge,
             ),
+            if (widget.day case final day?
+                when !(widget.slot?.isBreak ?? true)) ...[
+              const SizedBox(height: Space.sm),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  'Estudei ${widget.slot!.subject.name} em '
+                  '${day.day}/${day.month}',
+                ),
+                value: _done,
+                onChanged: (v) => _setDone(v ?? false),
+              ),
+            ],
             const SizedBox(height: Space.lg),
             Text('Matéria', style: theme.textTheme.labelLarge),
             const SizedBox(height: Space.sm),
@@ -256,6 +325,28 @@ class _BlockEditorState extends State<_BlockEditor> {
                   ),
               ],
             ),
+            if (busy.isNotEmpty) ...[
+              const SizedBox(height: Space.sm),
+              Row(
+                children: [
+                  Icon(
+                    Icons.warning_amber_rounded,
+                    size: 20,
+                    color: theme.colorScheme.warning,
+                  ),
+                  const SizedBox(width: Space.sm),
+                  Expanded(
+                    child: Text(
+                      '${clashText(busy, withDay: true)}. '
+                      'Dá para salvar assim mesmo.',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.warning,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
             const SizedBox(height: Space.lg),
             TextField(
               controller: _topic,

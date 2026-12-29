@@ -36,9 +36,9 @@ class GridEntry {
     required this.color,
     required this.title,
     this.subtitle,
-    this.solid = false,
     this.done = false,
     this.faded = false,
+    this.warning = false,
     required this.semanticLabel,
     required this.onTap,
   });
@@ -55,15 +55,21 @@ class GridEntry {
   final String title;
   final String? subtitle;
 
-  /// Cor cheia (quadro de estudos) em vez de só um tom de fundo.
-  final bool solid;
   final bool done;
+
+  /// Só o texto, sem fundo (pausas e rotinas previstas).
   final bool faded;
+
+  /// Colide com outra atividade: ganha um sinal de atenção.
+  final bool warning;
   final String semanticLabel;
   final VoidCallback onTap;
 }
 
 /// Quadro da semana: horas nas linhas, dias nas colunas e blocos no lugar.
+///
+/// Visual calmo de propósito: blocos num tom suave, sem borda, com o nome no
+/// centro; das linhas, só um fio por hora.
 class WeekGrid extends StatelessWidget {
   const WeekGrid({
     super.key,
@@ -94,7 +100,7 @@ class WeekGrid extends StatelessWidget {
   final void Function(int day, int minute)? onEmptyTap;
   final double bottomPadding;
 
-  static const _gap = 2.0;
+  static const _gap = 3.0;
 
   /// Blocos que se cruzam no mesmo dia dividem a largura da coluna:
   /// devolve a faixa de cada um e em quantas faixas o grupo se divide.
@@ -205,7 +211,7 @@ class WeekGrid extends StatelessWidget {
                               left: 0,
                               right: 0,
                               height: hour,
-                              child: _row(context, first + h, h, gutter),
+                              child: _row(context, first + h, gutter),
                             ),
                           for (var i = 0; i < days.length; i++)
                             Positioned(
@@ -224,44 +230,9 @@ class WeekGrid extends StatelessWidget {
                                                 .clamp(first, last - 1) *
                                             60,
                                       ),
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    color: days[i].selected
-                                        ? scheme.primary.withValues(alpha: 0.05)
-                                        : null,
-                                    border: Border(
-                                      left: BorderSide(
-                                        color: scheme.outlineVariant,
-                                      ),
-                                    ),
-                                  ),
-                                ),
                               ),
                             ),
-                          for (final (i, e) in entries.indexed)
-                            Positioned(
-                              key: ValueKey((e.id, e.day)),
-                              left:
-                                  gutter +
-                                  col * e.day +
-                                  _gap +
-                                  (col - _gap * 2) * lane[e]!.$1 / lane[e]!.$2,
-                              width: (col - _gap * 2) / lane[e]!.$2,
-                              top: y(e.start) + 1,
-                              height: math.max(18, y(e.end) - y(e.start) - 2),
-                              child: Entrance(
-                                index: i,
-                                scale: true,
-                                child: _EntryBox(
-                                  entry: e,
-                                  width: (col - _gap * 2) / lane[e]!.$2,
-                                  height: math.max(
-                                    18,
-                                    y(e.end) - y(e.start) - 2,
-                                  ),
-                                ),
-                              ),
-                            ),
+                          // Atrás dos blocos, para não riscar o texto.
                           if (now case final now?)
                             for (final (i, d) in days.indexed)
                               if (d.today)
@@ -274,6 +245,49 @@ class WeekGrid extends StatelessWidget {
                                           from: gutter + col * i,
                                           to: gutter + col * (i + 1),
                                           color: scheme.error,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                          for (final e in entries)
+                            Positioned(
+                              key: ValueKey((e.id, e.day)),
+                              left:
+                                  gutter +
+                                  col * e.day +
+                                  _gap +
+                                  (col - _gap * 2) * lane[e]!.$1 / lane[e]!.$2,
+                              width: (col - _gap * 2) / lane[e]!.$2,
+                              top: y(e.start) + 1.5,
+                              height: math.max(18, y(e.end) - y(e.start) - 3),
+                              child: Entrance(
+                                index: e.day * 2,
+                                scale: true,
+                                child: _EntryBox(
+                                  entry: e,
+                                  width: (col - _gap * 2) / lane[e]!.$2,
+                                  height: math.max(
+                                    18,
+                                    y(e.end) - y(e.start) - 3,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          // Só a ponta por cima, na beirada do bloco.
+                          if (now case final now?)
+                            for (final (i, d) in days.indexed)
+                              if (d.today)
+                                Positioned.fill(
+                                  child: IgnorePointer(
+                                    child: MinuteBuilder(
+                                      builder: (_) => CustomPaint(
+                                        painter: _NowPainter(
+                                          y: y(now()),
+                                          from: gutter + col * i,
+                                          to: gutter + col * (i + 1),
+                                          color: scheme.error,
+                                          mark: true,
                                         ),
                                       ),
                                     ),
@@ -296,7 +310,7 @@ class WeekGrid extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final fg = d.selected
-        ? scheme.onPrimary
+        ? scheme.onPrimaryContainer
         : d.today
         ? scheme.primary
         : scheme.onSurfaceVariant;
@@ -316,13 +330,10 @@ class WeekGrid extends StatelessWidget {
               duration: Motion.of(context, Motion.quick),
               padding: const EdgeInsets.symmetric(vertical: 6),
               decoration: BoxDecoration(
-                color: d.selected
-                    ? scheme.primaryFill
-                    : scheme.surfaceContainerHigh,
-                borderRadius: BorderRadius.circular(Radii.md),
-                border: Border.all(
-                  color: d.today ? scheme.primary : Colors.transparent,
+                color: scheme.primaryContainer.withValues(
+                  alpha: d.selected ? 1 : 0,
                 ),
+                borderRadius: BorderRadius.circular(Radii.md),
               ),
               child: Column(
                 children: [
@@ -351,8 +362,8 @@ class WeekGrid extends StatelessWidget {
     );
   }
 
-  /// Faixa de uma hora: fundo alternado, como num quadro de papel.
-  Widget _row(BuildContext context, int hour, int index, double gutter) {
+  /// Uma hora: o número na margem e um fio bem leve.
+  Widget _row(BuildContext context, int hour, double gutter) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     return Row(
@@ -372,10 +383,14 @@ class WeekGrid extends StatelessWidget {
           ),
         ),
         Expanded(
-          child: ColoredBox(
-            color: index.isEven
-                ? scheme.surfaceContainerHigh.withValues(alpha: 0.55)
-                : Colors.transparent,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border(
+                top: BorderSide(
+                  color: scheme.outlineVariant.withValues(alpha: 0.5),
+                ),
+              ),
+            ),
           ),
         ),
       ],
@@ -419,28 +434,24 @@ class _EntryBox extends StatelessWidget {
     final e = entry;
     final small = width < 96;
     final pad = small ? 4.0 : 8.0;
-    // Feito: a cor recua para o fundo, o que falta fica em destaque.
-    final solid = e.solid && !e.done;
-    final fg = solid
-        ? scheme.onPrimary
-        : e.done || e.faded
-        ? scheme.onSurfaceVariant
-        : scheme.onSurface;
+    // Feito ou pausa: recua. O que falta fica em destaque.
+    final quiet = e.done || e.faded;
+    final fg = quiet ? scheme.onSurfaceVariant : scheme.onSurface;
     final base =
         (small ? theme.textTheme.labelSmall : theme.textTheme.labelLarge)!
             .copyWith(
               color: fg,
-              fontWeight: FontWeight.w600,
+              fontWeight: quiet ? FontWeight.w400 : FontWeight.w500,
               letterSpacing: 0,
               height: 1.15,
             );
-    // Espaço de dentro, sem as margens e a borda; em bloco bem curto a
+    // Espaço de dentro, sem as margens; em bloco bem curto a
     // letra diminui para a linha caber.
     final vpad = height < 28 ? 1.0 : 4.0;
-    final inner = height - vpad * 2 - 2;
+    final inner = height - vpad * 2;
     final scaler = MediaQuery.textScalerOf(context);
     final fontSize = math.min(
-      _fit(context, e.title, base, width - pad * 2 - 2),
+      _fit(context, e.title, base, width - pad * 2),
       inner / 1.2 / (scaler.scale(10) / 10),
     );
     final style = base.copyWith(fontSize: fontSize);
@@ -448,6 +459,9 @@ class _EntryBox extends StatelessWidget {
     final fitLines = math.max(1, inner ~/ line);
     final subtitle = e.subtitle;
     final showSub = subtitle != null && subtitle.isNotEmpty && fitLines >= 3;
+    // Sem espaço para o "feito" embaixo do nome: fica só o texto apagado.
+    final checkSize = small ? 12.0 : 16.0;
+    final showCheck = e.done && !showSub && inner >= line * 2 + checkSize;
     return Semantics(
       button: true,
       label: e.semanticLabel,
@@ -466,60 +480,52 @@ class _EntryBox extends StatelessWidget {
               clipBehavior: Clip.hardEdge,
               padding: EdgeInsets.symmetric(horizontal: pad, vertical: vpad),
               decoration: BoxDecoration(
-                color: solid
-                    ? colorFill(e.color)
+                // Opaco, para as linhas das horas não cruzarem o texto.
+                color: e.faded
+                    ? scheme.surface
                     : Color.alphaBlend(
-                        e.color.withValues(
-                          alpha: e.done || e.faded ? 0.12 : 0.26,
-                        ),
-                        scheme.surfaceContainer,
+                        e.color.withValues(alpha: e.done ? 0.07 : 0.2),
+                        scheme.surface,
                       ),
                 borderRadius: BorderRadius.circular(Radii.sm),
-                border: Border.all(
-                  color: e.color.withValues(
-                    alpha: e.done || e.faded ? 0.35 : 0.8,
-                  ),
-                ),
               ),
-              child: Stack(
+              foregroundDecoration: e.warning
+                  ? BoxDecoration(
+                      borderRadius: BorderRadius.circular(Radii.sm),
+                      border: Border.all(color: scheme.warning),
+                    )
+                  : null,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          e.title,
-                          maxLines: showSub
-                              ? math.min(2, fitLines - 1)
-                              : fitLines,
-                          overflow: TextOverflow.ellipsis,
-                          style: style,
-                        ),
-                      ),
-                      if (showSub)
-                        Flexible(
-                          child: Text(
-                            subtitle,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: style.copyWith(
-                              fontWeight: FontWeight.w400,
-                              fontSize: math.max(9, fontSize - 1.5),
-                            ),
-                          ),
-                        ),
-                    ],
+                  Flexible(
+                    child: Text(
+                      e.title,
+                      textAlign: TextAlign.center,
+                      maxLines: showSub || showCheck
+                          ? math.min(2, fitLines - 1)
+                          : fitLines,
+                      overflow: TextOverflow.ellipsis,
+                      style: style,
+                    ),
                   ),
-                  if (e.done)
-                    Positioned(
-                      right: 0,
-                      bottom: 0,
-                      child: Icon(
-                        Icons.check_circle,
-                        size: small ? 12 : 16,
-                        color: scheme.success,
+                  if (showSub)
+                    Flexible(
+                      child: Text(
+                        subtitle,
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: style.copyWith(
+                          color: scheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w400,
+                          fontSize: math.max(9, fontSize - 1.5),
+                        ),
                       ),
                     ),
+                  if (showCheck)
+                    Icon(Icons.check, size: checkSize, color: scheme.success),
                 ],
               ),
             ),
@@ -536,8 +542,11 @@ class _NowPainter extends CustomPainter {
     required this.from,
     required this.to,
     required this.color,
+    this.mark = false,
   });
 
+  /// Só a bolinha e um traço curto, em vez da linha toda.
+  final bool mark;
   final double y;
   final double from;
   final double to;
@@ -548,9 +557,9 @@ class _NowPainter extends CustomPainter {
     if (y < 0 || y > size.height) return;
     final p = Paint()
       ..color = color
-      ..strokeWidth = 2;
-    canvas.drawLine(Offset(from, y), Offset(to, y), p);
-    canvas.drawCircle(Offset(from + 1, y), 4, p);
+      ..strokeWidth = 1.5;
+    canvas.drawLine(Offset(from, y), Offset(mark ? from + 10 : to, y), p);
+    canvas.drawCircle(Offset(from, y), 3, p);
   }
 
   @override

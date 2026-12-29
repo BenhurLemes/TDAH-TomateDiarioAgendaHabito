@@ -1,7 +1,7 @@
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../data/agenda_repository.dart' show dayOf;
+import '../../data/agenda_repository.dart';
 import '../../data/study_repository.dart';
 import '../../ui/app_theme.dart';
 import '../../ui/motion.dart';
@@ -20,13 +20,18 @@ DateTime studyWeekStart(DateTime d) =>
 class StudyView extends StatefulWidget {
   const StudyView({
     super.key,
-    required this.repo,
+    required this.agenda,
+    required this.activities,
     required this.selected,
     required this.onSelect,
     required this.now,
   });
 
-  final StudyRepository repo;
+  final AgendaRepository agenda;
+  StudyRepository get repo => agenda.study;
+
+  /// Compromissos, tasks e entregas da semana, para avisar colisões.
+  final List<AgendaItem> activities;
   final DateTime selected;
   final ValueChanged<DateTime> onSelect;
   final DateTime Function() now;
@@ -57,6 +62,18 @@ class _StudyViewState extends State<StudyView> {
 
   DateTime _dayAt(int i) => DateTime(_week.year, _week.month, _week.day + i);
 
+  /// Atividades no mesmo horário do bloco. Pausas, dias que já passaram e
+  /// o que já foi estudado não precisam de aviso.
+  List<AgendaItem> _clashes(StudyPlan plan, StudySlot s, DateTime day) =>
+      s.isBreak || day.isBefore(dayOf(widget.now())) || plan.isDone(s, day)
+      ? const []
+      : activitiesAt(
+          widget.activities,
+          day,
+          s.block.startMinute,
+          s.block.endMinute,
+        );
+
   void _undo(DeletedStudy? deleted) {
     if (deleted == null || !mounted) return;
     final messenger = ScaffoldMessenger.of(context);
@@ -72,13 +89,21 @@ class _StudyViewState extends State<StudyView> {
     );
   }
 
-  Future<void> _edit(StudyPlan plan, StudySlot slot) async =>
-      _undo(await showStudyBlockEditor(context, widget.repo, plan, slot: slot));
+  Future<void> _edit(StudyPlan plan, StudySlot slot, DateTime day) async =>
+      _undo(
+        await showStudyBlockEditor(
+          context,
+          widget.agenda,
+          plan,
+          slot: slot,
+          day: day,
+        ),
+      );
 
   Future<void> _add(StudyPlan plan, int weekday, int start) =>
       showStudyBlockEditor(
         context,
-        widget.repo,
+        widget.agenda,
         plan,
         weekday: weekday,
         start: start,
@@ -94,42 +119,17 @@ class _StudyViewState extends State<StudyView> {
         if (plan.slots.isEmpty) return _empty(plan);
         return LayoutBuilder(
           builder: (context, box) {
+            // Na tela larga cabe a semana toda: só o quadro.
             final wide = box.maxWidth >= 840;
-            if (wide) {
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                        Space.sm,
-                        0,
-                        Space.sm,
-                        Space.md,
-                      ),
-                      child: _grid(plan),
-                    ),
-                  ),
-                  SizedBox(
-                    width: 340,
-                    child: Column(
-                      children: [
-                        _summary(plan, toggle: false),
-                        Expanded(child: _dayList(plan)),
-                      ],
-                    ),
-                  ),
-                ],
-              );
-            }
+            final board = wide || _board;
             return Column(
               children: [
-                _summary(plan, toggle: true),
+                _summary(plan, toggle: !wide),
                 Expanded(
                   child: SlideSwitcher(
-                    id: _board,
-                    forward: _board,
-                    child: _board
+                    id: board,
+                    forward: board,
+                    child: board
                         ? Padding(
                             padding: const EdgeInsets.only(
                               left: Space.xs,
@@ -221,62 +221,46 @@ class _StudyViewState extends State<StudyView> {
         : toBeginningOfSentenceCase(
             studyWeekdaysLong[widget.selected.weekday - 1],
           );
-    return Card(
-      margin: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.md),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          Space.md,
-          Space.md,
-          Space.xs,
-          Space.md,
-        ),
-        child: Row(
-          children: [
-            ProgressRing(
-              value: day.fraction,
-              child: Text(
-                '${day.done}/${day.total}',
-                style: theme.textTheme.labelLarge,
-              ),
-            ),
-            const SizedBox(width: Space.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    day.total == 0
-                        ? '$name: sem estudo'
-                        : day.complete
-                        ? '$name: tudo estudado! 🎉'
-                        : '$name: ${durationLabel(day.doneMinutes)} de '
-                              '${durationLabel(day.totalMinutes)}',
-                    style: theme.textTheme.titleSmall,
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Semana: ${durationLabel(week.doneMinutes)} de '
-                    '${durationLabel(week.totalMinutes)}',
-                    style: muted,
-                  ),
-                ],
-              ),
-            ),
-            if (toggle)
-              IconButton(
-                tooltip: _board ? 'Ver o dia' : 'Ver o quadro da semana',
-                onPressed: () => setState(() => _board = !_board),
-                icon: Icon(
-                  _board ? Icons.view_agenda_outlined : Icons.grid_view,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Space.lg + 4, 0, Space.sm, Space.md),
+      child: Row(
+        children: [
+          ProgressRing(value: day.fraction, size: 32, stroke: 4),
+          const SizedBox(width: Space.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  day.total == 0
+                      ? '$name: sem estudo'
+                      : day.complete
+                      ? '$name: tudo estudado! 🎉'
+                      : '$name: ${durationLabel(day.doneMinutes)} de '
+                            '${durationLabel(day.totalMinutes)}',
+                  style: theme.textTheme.titleSmall,
                 ),
-              ),
-            IconButton(
-              tooltip: 'Matérias',
-              onPressed: () => showSubjectsSheet(context, widget.repo),
-              icon: const Icon(Icons.palette_outlined),
+                const SizedBox(height: 2),
+                Text(
+                  'Semana: ${durationLabel(week.doneMinutes)} de '
+                  '${durationLabel(week.totalMinutes)}',
+                  style: muted,
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+          if (toggle)
+            IconButton(
+              tooltip: _board ? 'Ver o dia' : 'Ver o quadro da semana',
+              onPressed: () => setState(() => _board = !_board),
+              icon: Icon(_board ? Icons.view_agenda_outlined : Icons.grid_view),
+            ),
+          IconButton(
+            tooltip: 'Matérias',
+            onPressed: () => showSubjectsSheet(context, widget.repo),
+            icon: const Icon(Icons.palette_outlined),
+          ),
+        ],
       ),
     );
   }
@@ -291,9 +275,11 @@ class _StudyViewState extends State<StudyView> {
   Widget _grid(StudyPlan plan, {double bottomPadding = 0}) {
     final days = _visibleDays(plan);
     final today = dayOf(widget.now());
+    List<AgendaItem> clashes(StudySlot s) =>
+        _clashes(plan, s, _dayAt(s.block.weekday - 1));
     return WeekGrid(
       bottomPadding: bottomPadding,
-      minHourHeight: 44,
+      minHourHeight: 48,
       startHour: _firstHour(plan),
       endHour: _firstHour(plan) + 6,
       now: () => widget.now().hour * 60 + widget.now().minute,
@@ -319,16 +305,16 @@ class _StudyViewState extends State<StudyView> {
               end: s.block.endMinute,
               color: Color(s.subject.color),
               title: s.subject.name,
-              subtitle: s.block.topic,
-              solid: !s.isBreak,
               faded: s.isBreak,
               done: plan.isDone(s, _dayAt(s.block.weekday - 1)),
+              warning: clashes(s).isNotEmpty,
               semanticLabel: [
+                if (clashes(s).isNotEmpty) clashText(clashes(s)),
                 s.subject.name,
                 if (s.block.topic.isNotEmpty) s.block.topic,
                 slotTimes(s),
               ].join(' · '),
-              onTap: () => _edit(plan, s),
+              onTap: () => _edit(plan, s, _dayAt(s.block.weekday - 1)),
             ),
       ],
     );
@@ -339,7 +325,7 @@ class _StudyViewState extends State<StudyView> {
     (h, s) => s.block.startMinute ~/ 60 < h ? s.block.startMinute ~/ 60 : h,
   );
 
-  /// Os 7 dias da semana com um anel pequeno de progresso (celular).
+  /// Os 7 dias da semana; um ponto marca o dia com tudo estudado (celular).
   Widget _dayStrip(StudyPlan plan) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
@@ -388,13 +374,22 @@ class _StudyViewState extends State<StudyView> {
                               ),
                             ),
                             const SizedBox(height: Space.xs),
-                            ProgressRing(
-                              value: p.fraction,
-                              size: 30,
-                              stroke: 3,
-                              child: Text(
-                                '${d.day}',
-                                style: theme.textTheme.labelMedium,
+                            Text(
+                              '${d.day}',
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                color: on ? scheme.onPrimaryContainer : null,
+                              ),
+                            ),
+                            const SizedBox(height: Space.xs),
+                            // Ponto verde: dia com tudo estudado.
+                            Container(
+                              width: 5,
+                              height: 5,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: scheme.success.withValues(
+                                  alpha: p.complete ? 1 : 0,
+                                ),
                               ),
                             ),
                           ],
@@ -436,14 +431,12 @@ class _StudyViewState extends State<StudyView> {
                         child: _SlotTile(
                           slot: s,
                           done: plan.isDone(s, day),
-                          // Quanto do bloco de agora já passou.
-                          elapsed:
+                          clashes: _clashes(plan, s, day),
+                          current:
                               isToday &&
-                                  minute >= s.block.startMinute &&
-                                  minute < s.block.endMinute
-                              ? (minute - s.block.startMinute) / s.minutes
-                              : null,
-                          onTap: () => _edit(plan, s),
+                              minute >= s.block.startMinute &&
+                              minute < s.block.endMinute,
+                          onTap: () => _edit(plan, s, day),
                           onToggle: (v) => widget.repo.setDone(s.block, day, v),
                         ),
                       ),
@@ -460,14 +453,20 @@ class _SlotTile extends StatelessWidget {
   const _SlotTile({
     required this.slot,
     required this.done,
-    required this.elapsed,
+    required this.current,
+    required this.clashes,
     required this.onTap,
     required this.onToggle,
   });
 
   final StudySlot slot;
   final bool done;
-  final double? elapsed;
+
+  /// É o bloco de agora.
+  final bool current;
+
+  /// Outras atividades no mesmo horário.
+  final List<AgendaItem> clashes;
   final VoidCallback onTap;
   final ValueChanged<bool> onToggle;
 
@@ -475,150 +474,116 @@ class _SlotTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final color = Color(slot.subject.color);
     final quiet = done || slot.isBreak;
-    final fg = quiet ? scheme.onSurfaceVariant : scheme.onPrimary;
-    final topic = slot.block.topic;
+    final fg = quiet ? scheme.onSurfaceVariant : scheme.onSurface;
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: scheme.onSurfaceVariant,
+    );
+    final detail = [
+      if (current) 'Agora',
+      if (slot.block.topic.isNotEmpty) slot.block.topic,
+    ].join(' · ');
+    // Mesma largura dos dois lados, para a matéria ficar no centro.
+    const side = 52.0;
     return Padding(
-      padding: const EdgeInsets.only(bottom: Space.sm),
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(
-              width: 50,
+      padding: const EdgeInsets.only(bottom: 6),
+      child: AnimatedContainer(
+        duration: Motion.of(context, Motion.quick),
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: Color(slot.subject.color).withValues(
+            alpha: slot.isBreak
+                ? 0
+                : done
+                ? 0.07
+                : 0.2,
+          ),
+          borderRadius: BorderRadius.circular(Radii.md),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onTap,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: slot.isBreak ? 40 : 60),
               child: Padding(
-                padding: const EdgeInsets.only(top: Space.md),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                padding: const EdgeInsets.symmetric(horizontal: Space.sm),
+                child: Row(
                   children: [
-                    Text(
-                      clockOf(slot.block.startMinute),
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        color: elapsed != null ? scheme.primary : null,
+                    SizedBox(
+                      width: side,
+                      child: Text(
+                        clockOf(slot.block.startMinute),
+                        style: current
+                            ? muted?.copyWith(
+                                color: scheme.primary,
+                                fontWeight: FontWeight.w600,
+                              )
+                            : muted,
                       ),
                     ),
-                    Text(
-                      clockOf(slot.block.endMinute),
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: Space.sm),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              slot.subject.name,
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                color: fg,
+                                fontWeight: quiet
+                                    ? FontWeight.w400
+                                    : FontWeight.w500,
+                              ),
+                            ),
+                            if (detail.isNotEmpty)
+                              Text(
+                                detail,
+                                textAlign: TextAlign.center,
+                                style: muted,
+                              ),
+                            if (clashes.isNotEmpty)
+                              Text(
+                                clashText(clashes),
+                                textAlign: TextAlign.center,
+                                style: muted?.copyWith(color: scheme.warning),
+                              ),
+                          ],
+                        ),
                       ),
+                    ),
+                    SizedBox(
+                      width: side,
+                      child: slot.isBreak
+                          ? null
+                          : IconButton(
+                              tooltip: done
+                                  ? 'Desmarcar ${slot.subject.name}'
+                                  : 'Estudei ${slot.subject.name}',
+                              onPressed: () => onToggle(!done),
+                              icon: AnimatedSwitcher(
+                                duration: Motion.of(context, Motion.switchTime),
+                                switchInCurve: Curves.easeOutBack,
+                                transitionBuilder: (child, a) =>
+                                    ScaleTransition(scale: a, child: child),
+                                child: Icon(
+                                  done ? Icons.check : Icons.circle_outlined,
+                                  key: ValueKey(done),
+                                  size: 22,
+                                  color: done
+                                      ? scheme.success
+                                      : scheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
                     ),
                   ],
                 ),
               ),
             ),
-            Expanded(
-              child: AnimatedContainer(
-                duration: Motion.of(context, Motion.quick),
-                clipBehavior: Clip.antiAlias,
-                decoration: BoxDecoration(
-                  color: quiet
-                      ? Color.alphaBlend(
-                          color.withValues(alpha: 0.12),
-                          scheme.surfaceContainer,
-                        )
-                      : colorFill(color),
-                  borderRadius: Radii.card,
-                  border: Border.all(
-                    color: elapsed != null
-                        ? scheme.onSurface
-                        : color.withValues(alpha: quiet ? 0.3 : 0.8),
-                    width: elapsed != null ? 1.5 : 1,
-                  ),
-                ),
-                child: Material(
-                  type: MaterialType.transparency,
-                  child: InkWell(
-                    onTap: onTap,
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(
-                            Space.md,
-                            Space.sm,
-                            Space.xs,
-                            Space.sm,
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      slot.subject.name,
-                                      style: theme.textTheme.titleSmall
-                                          ?.copyWith(
-                                            color: fg,
-                                            decoration: done
-                                                ? TextDecoration.lineThrough
-                                                : null,
-                                          ),
-                                    ),
-                                    Text(
-                                      [
-                                        if (elapsed != null) 'Agora',
-                                        if (topic.isNotEmpty) topic,
-                                        durationLabel(slot.minutes),
-                                      ].join(' · '),
-                                      style: theme.textTheme.bodySmall
-                                          ?.copyWith(color: fg),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              if (slot.isBreak)
-                                Padding(
-                                  padding: const EdgeInsets.all(Space.md),
-                                  child: Icon(
-                                    Icons.coffee_outlined,
-                                    size: 20,
-                                    color: fg,
-                                  ),
-                                )
-                              else
-                                IconButton(
-                                  tooltip: done
-                                      ? 'Desmarcar ${slot.subject.name}'
-                                      : 'Estudei ${slot.subject.name}',
-                                  onPressed: () => onToggle(!done),
-                                  icon: AnimatedSwitcher(
-                                    duration: Motion.of(
-                                      context,
-                                      Motion.switchTime,
-                                    ),
-                                    switchInCurve: Curves.easeOutBack,
-                                    transitionBuilder: (child, a) =>
-                                        ScaleTransition(scale: a, child: child),
-                                    child: Icon(
-                                      done
-                                          ? Icons.check_circle
-                                          : Icons.circle_outlined,
-                                      key: ValueKey(done),
-                                      size: 28,
-                                      color: done ? scheme.success : fg,
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                        if (elapsed case final e?)
-                          LinearProgressIndicator(
-                            value: e,
-                            minHeight: 3,
-                            color: scheme.onPrimary,
-                            backgroundColor: Colors.transparent,
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );

@@ -97,7 +97,7 @@ class AgendaItemTile extends StatelessWidget {
       case final TaskOccurrence t:
         // Task sem hora: só o ícone de task no lugar da hora.
         timeTop = t.allDay ? '' : hm.format(t.start);
-        timeBottom = null;
+        timeBottom = t.end == null ? null : hm.format(t.end!);
         kind = t.projected ? 'Task da rotina (prevista)' : 'Task';
         if (t.projected) {
           extras.add(
@@ -158,13 +158,7 @@ class AgendaItemTile extends StatelessWidget {
     return Card(
       margin: const EdgeInsets.only(bottom: Space.sm),
       clipBehavior: Clip.antiAlias,
-      // Um toque da cor do item no fundo, para bater o olho e reconhecer.
-      color: faded
-          ? scheme.surfaceContainerLow
-          : Color.alphaBlend(
-              color.withValues(alpha: 0.09),
-              scheme.surfaceContainer,
-            ),
+      color: faded ? scheme.surfaceContainerLow : null,
       child: InkWell(
         onTap: onTap,
         child: Padding(

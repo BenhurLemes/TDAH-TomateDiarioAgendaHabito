@@ -1076,6 +1076,7 @@ class SyncRepository {
     'priority': t.priority.index,
     'dueAt': _ms(t.dueAt),
     'dueHasTime': t.dueHasTime,
+    'durationMinutes': t.durationMinutes,
     'reminderMinutes': t.reminderMinutes,
     'estimatedPomodoros': t.estimatedPomodoros,
     'pomodoroTimes': t.pomodoroTimes,
@@ -1102,6 +1103,10 @@ class SyncRepository {
       ),
       dueAt: Value(_date(r['dueAt'])),
       dueHasTime: Value(r['dueHasTime'] as bool),
+      // Arquivo de versão antiga (sem o campo) mantém a hora de fim local.
+      durationMinutes: r.containsKey('durationMinutes')
+          ? Value(r['durationMinutes'] as int?)
+          : const Value.absent(),
       // Arquivo de versão antiga (sem o campo) mantém o lembrete local.
       reminderMinutes: r.containsKey('reminderMinutes')
           ? Value(r['reminderMinutes'] as int?)

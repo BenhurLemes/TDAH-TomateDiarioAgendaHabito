@@ -390,7 +390,16 @@ void main() {
       );
       expect(plan!.slots.map((s) => s.block.weekday), [1, 3]);
 
-      await tester.tap(find.byTooltip('Estudei Matemática'));
+      if (size.width < 840) {
+        await tester.tap(find.byTooltip('Estudei Matemática'));
+      } else {
+        // No quadro: abre o bloco e marca ali.
+        await tester.tap(find.text('Matemática').first);
+        await settle(tester);
+        await tester.tap(find.text('Estudei Matemática em 28/12'));
+        await settle(tester);
+        tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+      }
       await settle(tester);
       expect(find.text('Hoje: tudo estudado! 🎉'), findsOneWidget);
 
