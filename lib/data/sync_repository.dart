@@ -142,6 +142,9 @@ class SyncRepository {
       _db.cardComments,
       _db.cardActivities,
       _db.cardAttachments,
+      _db.studySubjects,
+      _db.studyBlocks,
+      _db.studyLogs,
     ]),
   );
 
@@ -1534,7 +1537,7 @@ class _Snapshot {
   final Map<String, List<Map<String, dynamic>>> boardParts;
 }
 
-/// Uma parte dos quadros na sincronização (tabela, tipo da marca de apagado
+/// Uma parte dos quadros ou da agenda de estudos na sincronização (tabela, tipo da marca de apagado
 /// e chave no JSON). A ordem da lista importa: pais antes dos filhos.
 class _BoardPart {
   const _BoardPart(
@@ -1609,6 +1612,22 @@ const _boardParts = [
     'card_attachments',
     parentColumn: 'card_id',
     parentKind: 'cartao',
+  ),
+  // Agenda de estudos: viaja do mesmo jeito genérico que os quadros.
+  _BoardPart('materia', 'materias', 'study_subjects'),
+  _BoardPart(
+    'bloco',
+    'blocos',
+    'study_blocks',
+    parentColumn: 'subject_id',
+    parentKind: 'materia',
+  ),
+  _BoardPart(
+    'estudo',
+    'estudos',
+    'study_logs',
+    parentColumn: 'block_id',
+    parentKind: 'bloco',
   ),
 ];
 

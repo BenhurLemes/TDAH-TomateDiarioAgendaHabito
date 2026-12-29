@@ -445,6 +445,70 @@ class CardAttachments extends Table {
   DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
 }
 
+// ---------------------------------------------------------------------------
+// Agenda de estudos (opcional, ligada em Ajustes): um quadro de horários da
+// semana. Matéria → blocos (dia da semana + horário) → dias estudados.
+//
+// Sem chave estrangeira de propósito, como nos quadros: quem apaga os filhos
+// é o [StudyRepository], deixando a marca de apagado de cada um.
+// ---------------------------------------------------------------------------
+
+/// Matéria (ou pausa, como almoço) da agenda de estudos.
+@DataClassName('StudySubject')
+@TableIndex(name: 'study_subjects_sync_id', columns: {#syncId}, unique: true)
+class StudySubjects extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get syncId => text().clientDefault(newSyncId)();
+  TextColumn get name => text().withLength(min: 1, max: 60)();
+
+  /// Cor ARGB dos blocos.
+  IntColumn get color => integer()();
+
+  /// Almoço, lanche, descanso: aparece no quadro, mas não conta como estudo.
+  BoolColumn get isBreak => boolean().withDefault(const Constant(false))();
+  RealColumn get position => real().withDefault(const Constant(0))();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+}
+
+/// Um horário fixo da semana numa matéria (ex.: segunda, 7:00 às 8:00).
+@DataClassName('StudyBlock')
+@TableIndex(name: 'study_blocks_sync_id', columns: {#syncId}, unique: true)
+@TableIndex(name: 'study_blocks_subject', columns: {#subjectId})
+class StudyBlocks extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get syncId => text().clientDefault(newSyncId)();
+  IntColumn get subjectId => integer()();
+
+  /// 1 = segunda … 7 = domingo (como `DateTime.weekday`).
+  IntColumn get weekday => integer()();
+
+  /// Minutos desde a meia-noite. O fim vai até 1440 (24:00).
+  IntColumn get startMinute => integer()();
+  IntColumn get endMinute => integer()();
+
+  /// Assunto a estudar nesse horário (opcional).
+  TextColumn get topic => text().withDefault(const Constant(''))();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+}
+
+/// Bloco marcado como estudado num dia. O `syncId` é derivado do bloco e do
+/// dia, então marcar em dois aparelhos não duplica.
+@DataClassName('StudyLog')
+@TableIndex(name: 'study_logs_sync_id', columns: {#syncId}, unique: true)
+@TableIndex(name: 'study_logs_day', columns: {#day})
+class StudyLogs extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get syncId => text().clientDefault(newSyncId)();
+  IntColumn get blockId => integer()();
+
+  /// Dia como número `aaaammdd` (não muda com o fuso).
+  IntColumn get day => integer()();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+}
+
 /// Marca de apagado: lembra que um item (task, evento ou entrada do diário) foi apagado, para
 /// que a sincronização apague também nos outros aparelhos em vez de trazer
 /// o item de volta.
@@ -454,7 +518,8 @@ class SyncTombstones extends Table {
 
   /// `task`, `event`, `diary`, `tag`, `emocao` ou uma parte dos quadros (`quadro`,
   /// `lista`, `etiqueta`, `cartao`, `checklist`, `item`, `comentario`,
-  /// `historico`, `anexo`).
+  /// `historico`, `anexo`) ou da agenda de estudos (`materia`, `bloco`,
+  /// `estudo`).
   TextColumn get kind => text()();
   DateTimeColumn get deletedAt => dateTime()();
 
@@ -496,6 +561,9 @@ class Settings extends Table {
     CardComments,
     CardActivities,
     CardAttachments,
+    StudySubjects,
+    StudyBlocks,
+    StudyLogs,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -503,7 +571,7 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'tdah_app'));
 
   @override
-  int get schemaVersion => 13;
+  int get schemaVersion => 14;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -651,6 +719,26 @@ class AppDatabase extends _$AppDatabase {
         await _keepOneTagPerTask();
         await customStatement('DROP INDEX IF EXISTS task_tags_one_per_task');
         await m.createIndex(taskTagsOnePerTask);
+      }
+      if (from < 14) {
+        // Agenda de estudos. Só tabelas novas; nada é apagado.
+        for (final TableInfo<Table, dynamic> t in [
+          studySubjects,
+          studyBlocks,
+          studyLogs,
+        ]) {
+          await m.createTable(t);
+        }
+        for (final i in [
+          studySubjectsSyncId,
+          studyBlocksSyncId,
+          studyBlocksSubject,
+          studyLogsSyncId,
+          studyLogsDay,
+        ]) {
+          await customStatement('DROP INDEX IF EXISTS ${i.entityName}');
+          await m.createIndex(i);
+        }
       }
     },
     beforeOpen: (details) async {

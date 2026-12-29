@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 
 import 'board_repository.dart';
 import 'database.dart';
+import 'study_repository.dart';
 import 'task_repository.dart';
 
 /// Uma linha da agenda num dia: ocorrência de evento ou task.
@@ -87,7 +88,8 @@ class AgendaRepository {
     DateTime Function()? clock,
     BoardRepository? boards,
   }) : _clock = clock ?? DateTime.now,
-       boards = boards ?? BoardRepository(_db, _tasks, clock: clock);
+       boards = boards ?? BoardRepository(_db, _tasks, clock: clock),
+       study = StudyRepository(_db, _tasks, clock: clock);
 
   final AppDatabase _db;
   final TaskRepository _tasks;
@@ -97,6 +99,9 @@ class AgendaRepository {
 
   /// Quadros: cartões com entrega também aparecem na agenda.
   final BoardRepository boards;
+
+  /// Agenda de estudos (opcional): matérias e horários da semana.
+  final StudyRepository study;
 
   /// Itens de cada dia em `[from, to)`, já ordenados (dia inteiro primeiro,
   /// depois por horário). Atualiza sozinho quando eventos ou tasks mudam.

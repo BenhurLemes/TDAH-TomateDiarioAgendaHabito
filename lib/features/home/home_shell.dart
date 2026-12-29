@@ -150,6 +150,7 @@ class _HomeShellState extends State<HomeShell> {
           controller: widget.sync,
           notifications: widget.notifications,
           updates: widget.updates,
+          study: widget.agenda.study,
         ),
       ],
     );
